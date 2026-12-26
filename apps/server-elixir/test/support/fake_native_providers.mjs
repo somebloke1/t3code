@@ -1,6 +1,10 @@
 #!/usr/bin/env node
 import readline from "node:readline";
 
+process.stdout.on("error", (err) => {
+  if (err.code !== "EPIPE") throw err;
+});
+
 function parseMode(argv) {
   const idx = argv.indexOf("--mode");
   if (idx !== -1 && argv[idx + 1]) {

@@ -64,55 +64,29 @@ defmodule T3CodeWeb.CommandOutputHub do
   @impl true
   def init(opts) do
     max_bytes = Keyword.get(opts, :max_bytes_per_item, @default_max_bytes_per_item)
+
+    pubsub =
+      case {Keyword.get(opts, :pubsub), Keyword.get(opts, :runtime)} do
+        {p, _} when is_atom(p) and not is_nil(p) -> p
+        {_, %{pubsub: p}} when is_atom(p) and not is_nil(p) -> p
+        _ -> nil
+      end
+
+    if is_atom(pubsub) and not is_nil(pubsub) do
+      {:ok, _} = Registry.register(pubsub, :all, :command_output_hub)
+    end
+
     {:ok, %__MODULE__{max_bytes_per_item: max_bytes}}
   end
 
   @impl true
   def handle_call({:append, thread_id, item_id, chunk}, _from, state) do
-    key = {thread_id, item_id}
-    stream = Map.get(state.streams, key, %{next_seq: 1, total_bytes: 0, frames: []})
-    seq = stream.next_seq
-
-    frame = %{
-      type: "command.output",
-      threadId: thread_id,
-      itemId: item_id,
-      seq: seq,
-      chunk: chunk,
-      done: false
-    }
-
-    updated_stream =
-      append_bounded(stream, frame, state.max_bytes_per_item)
-
-    next_state = %{state | streams: Map.put(state.streams, key, updated_stream)}
-    broadcast(next_state, key, frame)
+    {frame, next_state} = do_append(state, thread_id, item_id, chunk)
     {:reply, {:ok, frame}, next_state}
   end
 
   def handle_call({:complete, thread_id, item_id, exit_code}, _from, state) do
-    key = {thread_id, item_id}
-    stream = Map.get(state.streams, key, %{next_seq: 1, total_bytes: 0, frames: []})
-    seq = stream.next_seq
-
-    frame = %{
-      type: "command.output",
-      threadId: thread_id,
-      itemId: item_id,
-      seq: seq,
-      chunk: "",
-      done: true,
-      exitCode: exit_code
-    }
-
-    updated_stream = %{
-      next_seq: seq + 1,
-      total_bytes: stream.total_bytes,
-      frames: stream.frames ++ [frame]
-    }
-
-    next_state = %{state | streams: Map.put(state.streams, key, updated_stream)}
-    broadcast(next_state, key, frame)
+    {frame, next_state} = do_complete(state, thread_id, item_id, exit_code)
     {:reply, {:ok, frame}, next_state}
   end
 
@@ -129,6 +103,34 @@ defmodule T3CodeWeb.CommandOutputHub do
   end
 
   @impl true
+  def handle_info(
+        {:t3_command_output_delta, %{thread_id: thread_id, item_id: item_id} = delta},
+        state
+      )
+      when is_binary(thread_id) and is_binary(item_id) do
+    chunk = Map.get(delta, :chunk, "")
+
+    state =
+      if is_binary(chunk) and chunk != "" do
+        {_frame, next_state} = do_append(state, thread_id, item_id, chunk)
+        next_state
+      else
+        state
+      end
+
+    state =
+      if Map.get(delta, :done, false) == true do
+        {_frame, next_state} = do_complete(state, thread_id, item_id, Map.get(delta, :exit_code))
+        next_state
+      else
+        state
+      end
+
+    {:noreply, state}
+  end
+
+  def handle_info({:t3_command_output_delta, _malformed}, state), do: {:noreply, state}
+
   def handle_info({:DOWN, ref, :process, pid, _reason}, state) do
     case Map.pop(state.monitors, pid) do
       {nil, _monitors} ->
@@ -155,6 +157,54 @@ defmodule T3CodeWeb.CommandOutputHub do
       {other, monitors} ->
         {:noreply, %{state | monitors: Map.put(monitors, pid, other)}}
     end
+  end
+
+  def handle_info(_other, state), do: {:noreply, state}
+
+  defp do_append(state, thread_id, item_id, chunk) do
+    key = {thread_id, item_id}
+    stream = Map.get(state.streams, key, %{next_seq: 1, total_bytes: 0, frames: []})
+    seq = stream.next_seq
+
+    frame = %{
+      type: "command.output",
+      threadId: thread_id,
+      itemId: item_id,
+      seq: seq,
+      chunk: chunk,
+      done: false
+    }
+
+    updated_stream = append_bounded(stream, frame, state.max_bytes_per_item)
+    next_state = %{state | streams: Map.put(state.streams, key, updated_stream)}
+    broadcast(next_state, key, frame)
+    {frame, next_state}
+  end
+
+  defp do_complete(state, thread_id, item_id, exit_code) do
+    key = {thread_id, item_id}
+    stream = Map.get(state.streams, key, %{next_seq: 1, total_bytes: 0, frames: []})
+    seq = stream.next_seq
+
+    frame = %{
+      type: "command.output",
+      threadId: thread_id,
+      itemId: item_id,
+      seq: seq,
+      chunk: "",
+      done: true,
+      exitCode: exit_code
+    }
+
+    updated_stream = %{
+      next_seq: seq + 1,
+      total_bytes: stream.total_bytes,
+      frames: stream.frames ++ [frame]
+    }
+
+    next_state = %{state | streams: Map.put(state.streams, key, updated_stream)}
+    broadcast(next_state, key, frame)
+    {frame, next_state}
   end
 
   defp append_bounded(stream, frame, max_bytes) do

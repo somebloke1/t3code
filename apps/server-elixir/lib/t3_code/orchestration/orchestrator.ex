@@ -36,7 +36,7 @@ defmodule T3Code.Orchestration.Orchestrator do
   alias T3Code.Contracts.Ids
   alias T3Code.Contracts.RuntimePolicy
   alias T3Code.Contracts.RuntimePolicy.ModelSelection
-  alias T3Code.Orchestration.{ConversationHistory, EventSink, Store}
+  alias T3Code.Orchestration.{ContextHandoffBudget, ConversationHistory, EventSink, Store}
   alias T3Code.Provider.AdapterRegistry
 
   @run_stopped_by_user_reason "Stopped by user."
@@ -2683,8 +2683,14 @@ defmodule T3Code.Orchestration.Orchestrator do
        ) do
     lookup = Map.put(ancestor_projections, source_thread.id, source_proj)
 
-    history_messages =
-      ConversationHistory.thread_handoff_messages(source_proj, lookup, opts)
+    fit_opts =
+      opts
+      |> Keyword.take([:through_run_ordinal, :source_run_ids, :token_cap, :byte_cap])
+      |> Keyword.put(:projection_lookup, lookup)
+
+    {:ok, fit} = ContextHandoffBudget.fit_handoff(source_proj, fit_opts)
+    history_messages = fit.retained_messages
+    summary = fit.summary || ContextHandoff.summarize_messages(history_messages)
 
     %ContextHandoff{
       id: Ids.context_handoff_id(),
@@ -2693,7 +2699,7 @@ defmodule T3Code.Orchestration.Orchestrator do
       target_provider_instance_id: target_instance_id,
       source_provider_thread_id:
         Keyword.get(opts, :source_provider_thread_id, source_thread.active_provider_thread_id),
-      summary: ContextHandoff.summarize_messages(history_messages),
+      summary: summary,
       messages: history_messages,
       status: :ready,
       created_at: now,

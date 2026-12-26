@@ -1,5 +1,9 @@
 import readline from "node:readline";
 
+process.stdout.on("error", (err) => {
+  if (err.code !== "EPIPE") throw err;
+});
+
 const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
 const noSessionLoad = process.argv.includes("--no-session-load");
 const lostSession = process.argv.includes("--lost-session");

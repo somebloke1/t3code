@@ -200,12 +200,19 @@ defmodule T3Code.Provider.LiteLLMConfig do
   end
 
   defp to_opt_map(opts) when is_list(opts) do
-    Enum.into(opts, %{}, fn
-      {k, v} when is_binary(k) -> {String.to_atom(k), v}
-      pair -> pair
+    Enum.reduce(opts, %{}, fn
+      {k, v}, acc when is_atom(k) ->
+        Map.put(acc, k, v)
+
+      {k, v}, acc when is_binary(k) ->
+        case to_known_key(k) do
+          nil -> acc
+          atom_key -> Map.put_new(acc, atom_key, v)
+        end
+
+      _, acc ->
+        acc
     end)
-  rescue
-    ArgumentError -> Map.new(opts)
   end
 
   defp to_opt_map(opts) when is_map(opts) do

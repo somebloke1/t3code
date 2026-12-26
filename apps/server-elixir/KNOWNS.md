@@ -1,5 +1,7 @@
 # Knowns
 
+*Historical baseline ledger migrated from the pre-graduation sandbox (`/matter`). Authoritative current insights and work-graph status live in [docs/insight-log.md](docs/insight-log.md) and [docs/WORK_GRAPH.md](docs/WORK_GRAPH.md).*
+
 ## known-20261221-0001: T3 Code v0.1.17 orchestration and provider contract inventory
 
 - Ledger: knowns

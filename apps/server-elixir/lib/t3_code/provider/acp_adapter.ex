@@ -1517,13 +1517,29 @@ defmodule T3Code.Provider.AcpAdapter do
     defp map_unavailable_thread_error(%{"code" => code}) when code in [-32601, -32002],
       do: :native_thread_unavailable
 
-    defp map_unavailable_thread_error(%{"code" => -32602}),
-      do: :native_thread_unavailable
+    # Some ACP agents (including OpenCode 1.19.3 Zod parameter validation) report
+    # missing/invalid session IDs as JSON-RPC -32602 rather than -32002. Only map
+    # -32602 when the message or error data points at a session / missing resource,
+    # so genuine parameter-encoding bugs surface instead of silently resetting threads.
+    defp map_unavailable_thread_error(%{"code" => -32602} = err) do
+      if session_invalid_params?(err), do: :native_thread_unavailable, else: err
+    end
 
     defp map_unavailable_thread_error(%{"code" => -32603, "data" => %{"service" => "session"}}),
       do: :native_thread_unavailable
 
     defp map_unavailable_thread_error(err), do: err
+
+    defp session_invalid_params?(err) do
+      msg = Map.get(err, "message")
+      data = Map.get(err, "data")
+      haystack = String.downcase("#{msg} #{inspect(data)}")
+
+      String.contains?(haystack, "session") or
+        String.contains?(haystack, "ses_") or
+        String.contains?(haystack, "not found") or
+        String.contains?(haystack, "unknown")
+    end
 
     defp drop_closed_thread(state, acp_session_id) do
       threads = Map.delete(state.threads_by_acp_id, acp_session_id)

@@ -24,6 +24,8 @@ defmodule T3Code.Orchestration.EffectExecutor do
   alias T3Code.Contracts.{Domain, Failure, Ids, RuntimePolicy}
 
   alias T3Code.Orchestration.{
+    CheckpointRestoreSafety,
+    CheckpointRollbackService,
     ConversationHistory,
     EventSink,
     Orchestrator,
@@ -738,61 +740,156 @@ defmodule T3Code.Orchestration.EffectExecutor do
          %ProviderThread{} = pt <-
            Enum.find(proj.provider_threads, &(&1.id == rb.provider_thread_id)) ||
              {:error, :provider_thread_not_found} do
-      policy =
-        RuntimePolicy.new(
-          runtime_mode: thread.runtime_mode,
-          interaction_mode: thread.interaction_mode,
-          cwd: thread.worktree_path,
-          max_runtime_mode: exec.max_runtime_mode
-        )
+      real_file_restore? =
+        Map.get(rb, :restore_files, false) == true and
+          (is_function(exec.checkpoint_handler, 3) or is_binary(checkpoint.tree_sha))
 
-      with {:ok, live_session} <-
-             SessionManager.acquire_session(
-               exec.session_manager,
-               pt.provider_instance_id,
-               thread_id,
-               policy
-             ),
-           true <-
-             function_exported?(live_session.module, :rollback_thread, 2) ||
-               {:error, :rollback_not_implemented},
-           {:ok, _snapshot} <-
-             live_session.module.rollback_thread(live_session.pid, %{
-               thread_id: thread_id,
-               provider_thread: pt,
-               target_turn_ordinal: target_run.ordinal,
-               checkpoint_id: checkpoint.id
-             }) do
-        commit_finalization(exec, thread_id, fn
-          %ThreadProjection{thread: %{deleted_at: nil}} = current ->
-            rolled_back_events =
-              current.runs
-              |> Enum.filter(&(&1.ordinal > target_run.ordinal and &1.status != :rolled_back))
-              |> Enum.map(fn r ->
-                %DomainEvent{
-                  type: :"run.updated",
-                  thread_id: thread_id,
-                  run_id: r.id,
-                  occurred_at: now,
-                  payload: %{r | status: :rolled_back, checkpoint_pending: false}
-                }
-              end)
+      other_projections = if real_file_restore?, do: Store.list_projections(exec.store), else: []
+      scope_cwd = resolve_checkpoint_scope_cwd(proj, checkpoint)
 
-            clear_ev = %DomainEvent{
-              type: :"thread.updated",
-              thread_id: thread_id,
-              occurred_at: now,
-              payload: %{rollback_request_id: nil, rollback_failure: nil}
-            }
+      safety_result =
+        if real_file_restore? do
+          CheckpointRestoreSafety.check_isolated(proj, scope_cwd,
+            other_projections: other_projections
+          )
+        else
+          :ok
+        end
 
-            %{events: rolled_back_events ++ [clear_ev], effects: [], now: now}
+      case safety_result do
+        {:error, {:unsafe_restore, _reason, message}} ->
+          commit_rollback_failure(exec, thread_id, message, now)
 
-          _ ->
-            nil
-        end)
+        :ok ->
+          perform_rollback(
+            exec,
+            thread_id,
+            thread,
+            proj,
+            checkpoint,
+            target_run,
+            pt,
+            real_file_restore?,
+            other_projections,
+            now
+          )
       end
     end
   end
+
+  defp perform_rollback(
+         exec,
+         thread_id,
+         thread,
+         proj,
+         checkpoint,
+         target_run,
+         pt,
+         real_file_restore?,
+         other_projections,
+         now
+       ) do
+    policy =
+      RuntimePolicy.new(
+        runtime_mode: thread.runtime_mode,
+        interaction_mode: thread.interaction_mode,
+        cwd: thread.worktree_path,
+        max_runtime_mode: exec.max_runtime_mode
+      )
+
+    with {:ok, live_session} <-
+           SessionManager.acquire_session(
+             exec.session_manager,
+             pt.provider_instance_id,
+             thread_id,
+             policy
+           ),
+         true <-
+           function_exported?(live_session.module, :rollback_thread, 2) ||
+             {:error, :rollback_not_implemented},
+         {:ok, _snapshot} <-
+           live_session.module.rollback_thread(live_session.pid, %{
+             thread_id: thread_id,
+             provider_thread: pt,
+             target_turn_ordinal: target_run.ordinal,
+             checkpoint_id: checkpoint.id
+           }) do
+      restore_result =
+        if real_file_restore? do
+          CheckpointRollbackService.restore_checkpoint(proj, checkpoint.id,
+            mode: :restore_files,
+            other_projections: other_projections
+          )
+        else
+          CheckpointRollbackService.restore_checkpoint(proj, checkpoint.id,
+            mode: :conversation_only
+          )
+        end
+
+      case restore_result do
+        {:ok, _restore_meta} ->
+          commit_finalization(exec, thread_id, fn
+            %ThreadProjection{thread: %{deleted_at: nil}} = current ->
+              rolled_back_events =
+                current.runs
+                |> Enum.filter(&(&1.ordinal > target_run.ordinal and &1.status != :rolled_back))
+                |> Enum.map(fn r ->
+                  %DomainEvent{
+                    type: :"run.updated",
+                    thread_id: thread_id,
+                    run_id: r.id,
+                    occurred_at: now,
+                    payload: %{r | status: :rolled_back, checkpoint_pending: false}
+                  }
+                end)
+
+              clear_ev = %DomainEvent{
+                type: :"thread.updated",
+                thread_id: thread_id,
+                occurred_at: now,
+                payload: %{rollback_request_id: nil, rollback_failure: nil}
+              }
+
+              %{events: rolled_back_events ++ [clear_ev], effects: [], now: now}
+
+            _ ->
+              nil
+          end)
+
+        {:error, reason} ->
+          commit_rollback_failure(exec, thread_id, format_rollback_failure(reason), now)
+      end
+    end
+  end
+
+  defp resolve_checkpoint_scope_cwd(%ThreadProjection{} = proj, %Checkpoint{} = checkpoint) do
+    case Enum.find(proj.checkpoint_scopes || [], &(&1.id == checkpoint.scope_id)) do
+      %{workspace_root: root} when is_binary(root) and root != "" -> root
+      _ -> proj.thread.worktree_path
+    end
+  end
+
+  defp commit_rollback_failure(exec, thread_id, message, now) do
+    commit_finalization(exec, thread_id, fn
+      %ThreadProjection{thread: %{deleted_at: nil}} ->
+        clear_ev = %DomainEvent{
+          type: :"thread.updated",
+          thread_id: thread_id,
+          occurred_at: now,
+          payload: %{rollback_request_id: nil, rollback_failure: message}
+        }
+
+        %{events: [clear_ev], effects: [], now: now}
+
+      _ ->
+        nil
+    end)
+  end
+
+  defp format_rollback_failure({:unsafe_restore, _reason, message}) when is_binary(message),
+    do: message
+
+  defp format_rollback_failure(reason), do: to_string_error(reason)
 
   # --- Provider Thread Resolution ---
 

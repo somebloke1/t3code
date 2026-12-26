@@ -82,7 +82,7 @@ defmodule T3CodeWeb.Server do
     {hub, owns_hub?} =
       case Keyword.get(opts, :command_output_hub) do
         nil ->
-          {:ok, pid} = CommandOutputHub.start_link([])
+          {:ok, pid} = CommandOutputHub.start_link(pubsub: runtime.pubsub)
           {pid, true}
 
         existing ->

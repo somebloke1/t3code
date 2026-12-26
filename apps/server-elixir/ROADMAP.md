@@ -2,7 +2,8 @@
 
 **Graduated:** `2026-12-25` (from Trial 3 `4af7466` + Trial 0 governance/DAG assets)
 **Target parity:** `pingdotgg/t3code` `v0.1.17` (`7d83e0cad934e53da313b1e4e410695d9706669d`)
-**Fork scope:** Elixir/OTP **agentic harness backend — not the GUI** (fork branch `elixir-port`, `apps/server-elixir/`) (Option `W1`, `DEC-010`; native Elixir GUI deferred as optional `ABI-003`).
+**Fork scope:** Unofficial Elixir/OTP **agentic harness backend — not the GUI** (fork branch `elixir-port`, `apps/server-elixir/`), Option `W1` (`DEC-010`; direct upstream `apps/web/` pairing requires an explicit compatibility shim not yet implemented; native Elixir GUI deferred as optional `ABI-003`).
+**Runtime vs library status:** `CheckpointRestoreSafety` / `CheckpointRollbackService`, `ContextHandoffBudget.fit_handoff/2`, and `CommandOutputHub` PubSub bridging are wired into production runtime flows; `DelegatedTaskCohorts`, `BackgroundCompaction`, and `IdleCompaction` are verified standalone zero-dep library building blocks (daemon/RPC wiring deferred). Host callers invoke `Runtime.recover/2` explicitly on startup after restart.
 **Canonical DAG:** [docs/WORK_GRAPH.md](docs/WORK_GRAPH.md) ([JSON](docs/WORK_GRAPH.json) · [HTML](docs/WORK_GRAPH.html))
 
 ## Completed Schemes (Schemes 1–5 — 16/21 units `done`)

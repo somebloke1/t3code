@@ -1,5 +1,7 @@
 # Decisions
 
+*Historical baseline ledger migrated from the pre-graduation sandbox (`/matter`). Authoritative current decisions live in [docs/decision-log.md](docs/decision-log.md) and [docs/WORK_GRAPH.md](docs/WORK_GRAPH.md).*
+
 ## dec-20261221-0001: Pin upstream source to T3 Code v0.1.17
 
 - Ledger: decisions

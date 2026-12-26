@@ -1,5 +1,7 @@
 # Tasks
 
+*Historical baseline ledger migrated from the pre-graduation sandbox (`/matter`); entries marked `open` here reflect pre-graduation state. Authoritative current task status lives in [docs/task-log.md](docs/task-log.md) and [docs/WORK_GRAPH.md](docs/WORK_GRAPH.md).*
+
 ## task-20261221-0001: Core Orchestration V2 engine, provider boundary, ACP adapter, and adapter contract harness
 
 - Ledger: tasks
