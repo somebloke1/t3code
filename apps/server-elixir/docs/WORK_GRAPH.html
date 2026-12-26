@@ -196,18 +196,18 @@
     </div>
 
     <div class="legend-strip">
-      <span class="leg-item leg-done" data-status="done"><strong>done (16)</strong></span>
+      <span class="leg-item leg-done" data-status="done"><strong>done (18)</strong></span>
       <span class="leg-item leg-superseded" data-status="superseded"><strong>superseded (3)</strong></span>
       <span class="leg-item leg-active" data-status="in-progress"><strong>in-progress (0)</strong></span>
-      <span class="leg-item leg-ready" data-status="ready"><strong>ready (1)</strong></span>
+      <span class="leg-item leg-ready" data-status="ready"><strong>ready (0)</strong></span>
       <span class="leg-item leg-gated" data-status="decision-gated"><strong>decision-gated (0)</strong></span>
-      <span class="leg-item leg-future" data-status="future"><strong>future (1)</strong></span>
+      <span class="leg-item leg-future" data-status="future"><strong>future (0)</strong></span>
       <span class="leg-item">Solid → hard dependency · Dotted ⇢ advisory input</span>
     </div>
     <div class="cards">
       <article class="card"><h3>Past · 5 units · 2 done · 3 superseded</h3><p>Trial 3 is the OTP baseline. Trials 0–2 preserve the queue work, the Qwen route and the core-dump failure that led to runner fixes.</p></article>
       <article class="card"><h3>Present · 4 units · 4 done</h3><p>Graduation (<code>1a,2a,4a</code>), full governance (<code>3a</code>), Mentality host-path verification, GPU probe and unified graph are complete.</p></article>
-      <article class="card"><h3>Future · 12 units · 10 done · 1 ready · 1 future</h3><p>Schemes 1–5 done (<code>WU-ORCH-04</code> verified). Remaining: <code>WU-QUAL-01</code> (ready) → <code>WU-QUAL-02</code> (future).</p></article>
+      <article class="card"><h3>Future · 12 units · 12 done</h3><p>All 6 schemes complete (<code>WU-QUAL-01</code> &amp; <code>WU-QUAL-02</code> <code>RELEASE</code> at <code>3e4a9a10</code>). Option <code>W1</code> shim, standalone daemons, and <code>ABI-003</code> GUI deferred.</p></article>
     </div>
     <div class="canvas-scroll" role="region" aria-label="Dependency graph" tabindex="0">
       <div id="diagram-mount"></div>
@@ -260,8 +260,8 @@
   end
 
   subgraph S6["6 · Operator UX and release"]
-    WUQUAL01["WU-QUAL-01<br/>Cross-provider E2E<br/>ready"]
-    WUQUAL02["WU-QUAL-02<br/>Release review<br/>future"]
+    WUQUAL01["WU-QUAL-01<br/>Cross-provider E2E<br/>done"]
+    WUQUAL02["WU-QUAL-02<br/>Release review<br/>done"]
   end
 
   WUH0 --> WUH1
@@ -304,15 +304,13 @@
   WUGOV03 --> WUQUAL02
 
   classDef done fill:#E8F8F0,stroke:#047857,stroke-width:2px,color:#064E3B,font-weight:600;
-  class WUPLAT20,WUH3,WUGOV01,WUGOV02,WUGOV03,WUGOV04,WUPERS00,WUORCH01,WUORCH02,WUORCH03,WUORCH04,WUPERS01,WUPERS02,WUPROV01,WUPROV02,WUPROV03 done;
+  class WUPLAT20,WUH3,WUGOV01,WUGOV02,WUGOV03,WUGOV04,WUPERS00,WUORCH01,WUORCH02,WUORCH03,WUORCH04,WUPERS01,WUPERS02,WUPROV01,WUPROV02,WUPROV03,WUQUAL01,WUQUAL02 done;
   classDef superseded fill:#F1F1EE,stroke:#78716C,stroke-width:1.5px,stroke-dasharray:5 4,color:#57534E;
   class WUH0,WUH1,WUH2 superseded;
   classDef inprogress fill:#DBEAFE,stroke:#1D4ED8,stroke-width:2px,color:#1E3A8A,font-weight:600;
   classDef ready fill:#EBF3FE,stroke:#1D4ED8,stroke-width:2px,color:#172554,font-weight:600;
-  class WUQUAL01 ready;
   classDef gated fill:#FEF6E4,stroke:#B45309,stroke-width:1.9px,color:#451A03;
-  classDef future fill:#F3EFE2,stroke:#78716C,stroke-width:1.7px,color:#292524;
-  class WUQUAL02 future;</script>
+  classDef future fill:#F3EFE2,stroke:#78716C,stroke-width:1.7px,color:#292524;</script>
 
 <script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
 <script>

@@ -186,7 +186,7 @@
     {
       "scheme": 6,
       "title": "Scheme 6 — End-to-End Parity, Operator UX & Release Qualification",
-      "status": "ready",
+      "status": "done",
       "horizon": "Future",
       "units": [
         "WU-QUAL-01",
@@ -577,7 +577,7 @@
       "track": "6-qualification",
       "title": "Cross-provider E2E",
       "owner": "Integration",
-      "status": "ready",
+      "status": "done",
       "compute": "integration",
       "dependsOn": [
         "WU-ORCH-02",
@@ -595,16 +595,16 @@
         "gpu-stewardship-if-local-gpu"
       ],
       "deliverables": [
-        "Cross-provider integration suite for operator-visible approvals, queued work, switches, checkpoint restore, delegation and restart."
+        "adapters/t3_code_web/test/t3_code_web/cross_provider_e2e_test.exs (3 @tag :fixture + 1 gated @tag :live_litellm) plus shared test/support/transport_clients.ex and wired runtime paths (CheckpointRestoreSafety/CheckpointRollbackService in EffectExecutor.execute_rollback/3, ContextHandoffBudget in Orchestrator.build_context_handoff/6, CommandOutputHub on Runtime.pubsub)."
       ],
-      "acceptanceGate": "Trace operator actions through authenticated transport to projected state and output. Compare with the pinned contract and label every fixture and live path. Live OpenAI-compatible paths use glm-5.3-flash via LiteLLM with zero local GPU usage; apply the 3x30m probe gate to any local GPU run."
+      "acceptanceGate": "Passed 2026-12-25 (commit 3e4a9a10): 202/0/7 root mix check, 6/0 t3_code_sqlite, 10/0/1 t3_code_web (WS RPC checkpoint.rollback safety/restore + ProviderEventIngestor->CommandOutputHub bridge + forced SQLite restart/afterSequence replay + honest standalone DelegatedTaskCohorts contract check), live OpenCode CLI 1.19.3 / ACP 1.17.7 (3/0), and live glm-5.3-flash E2E (1/0 on rerun, zero local GPU)."
     },
     {
       "id": "WU-QUAL-02",
       "track": "6-qualification",
       "title": "Release review",
       "owner": "Independent reviewer",
-      "status": "future",
+      "status": "done",
       "compute": "review",
       "dependsOn": [
         "WU-QUAL-01",
@@ -616,9 +616,9 @@
         "EP-007"
       ],
       "deliverables": [
-        "One independent S-QA@1 milestone audit against pinned parity, operator UX and recovery evidence."
+        "Independent S-QA@1 release audit cycle recorded in docs/RELEASE_QUALIFICATION_SQA1.md (initial HOLD -> bounded wiring/doc/TRADEMARK.md remediations at 3e4a9a10 -> continuation RELEASE)."
       ],
-      "acceptanceGate": "Record release or hold with material findings. Use deterministic checks for formal constraints only and calibrated contextual critique for meaning. Leave unsupported claims unresolved."
+      "acceptanceGate": "Cleared 2026-12-25 with verdict RELEASE (qualified backend-only Elixir/OTP harness, Option W1 shim boundary and standalone deferred modules explicitly qualified, sanitize_check.py OK)."
     }
   ]
 }

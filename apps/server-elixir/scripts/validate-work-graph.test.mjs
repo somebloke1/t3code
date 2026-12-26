@@ -84,15 +84,16 @@ test('parallel-ready classifies pre-graduation soft-coupling and live frontier b
   preGrad.nodes.find(n => n.id === 'WU-PROV-02').status = 'future';
   preGrad.nodes.find(n => n.id === 'WU-PROV-03').status = 'future';
   preGrad.nodes.find(n => n.id === 'WU-QUAL-01').status = 'future';
+  preGrad.nodes.find(n => n.id === 'WU-QUAL-02').status = 'future';
   const preWaves = analyzeAllWaves(preGrad);
   assert.deepEqual(preWaves.current.executable, ['WU-GOV-03']);
   assert.deepEqual(preWaves.current.decisionGated.sort(), ['WU-GOV-04', 'WU-PERS-00']);
   const gov03Pairs = preWaves.current.coupledSerializePairs.filter(p => p.pair.includes('WU-GOV-03'));
   assert.equal(gov03Pairs.length, 2);
 
-  // Live post-Wave-4 frontier: Schemes 1-5 done -> only WU-QUAL-01 unblocked.
+  // Live post-release frontier: Schemes 1-6 complete (18 done, 3 superseded) -> 0 remaining units.
   const liveFrontier = analyzeFrontier(jsonData, []);
   assert.deepEqual(liveFrontier.decisionGated, []);
-  assert.deepEqual(liveFrontier.executable, ['WU-QUAL-01']);
-  assert.deepEqual(liveFrontier.maximalHighConfidenceParallelSets, [['WU-QUAL-01']]);
+  assert.deepEqual(liveFrontier.executable, []);
+  assert.deepEqual(liveFrontier.maximalHighConfidenceParallelSets, []);
 });

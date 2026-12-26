@@ -4,8 +4,8 @@
 
 **21 units · 6 schemes · 30 hard edges · 8 advisory edges**
 
-- **Units** — 16 done · 3 superseded · 0 in-progress · 1 ready · 0 decision-gated · 1 future
-- **Schemes** — 5 done · 0 in-progress · 1 ready · 0 decision-gated · 0 future
+- **Units** — 18 done · 3 superseded · 0 in-progress · 0 ready · 0 decision-gated · 0 future
+- **Schemes** — 6 done · 0 in-progress · 0 ready · 0 decision-gated · 0 future
 
 ## Baseline pins
 
@@ -31,7 +31,7 @@ Graduated from Trial 3 (`4af7466`) and Trial 0 governance/DAG assets into `apps/
 | --- | --- | --- |
 | **Past** | 5 units · 2 done · 3 superseded | Trial 3 is the OTP baseline. Trials 0–2 preserve the queue work, the Qwen route and the core-dump failure that led to runner fixes. |
 | **Present** | 4 units · 4 done | Graduation (`1a,2a,4a`), full governance (`3a`), Mentality host-path verification, GPU probe and unified graph are complete. |
-| **Future** | 12 units · 10 done · 1 ready · 1 future | `WU-ORCH-04` complete; Schemes 1–5 done. Remaining: `WU-QUAL-01` (ready) → `WU-QUAL-02` (future). |
+| **Future** | 12 units · 12 done | All 6 schemes complete (`WU-QUAL-01` & `WU-QUAL-02` `RELEASE` verified at `3e4a9a10`); Option `W1` shim, standalone daemons, and `ABI-003` GUI remain deferred. |
 
 ## Six schemes
 
@@ -57,7 +57,7 @@ For task-20261221-0004, [DEC-007](decision-log.md) (`6b`) preserves the zero-dep
 
 For task-20261221-0002, separate recorded Qwen success from new live conformance. Trial 1 [verified LiteLLM](../DECISIONS.md). Trial 3 [identified a local Qwen endpoint](../KNOWNS.md) and tested SSE and tool calls. Its fake ACP process exercises the protocol. Native recovery still needs a live agent. While local GPUs serve `dag-exemplar`/`local-gpu-workload`, the operator selected (`2026-12-25`) **`glm-5.3-flash`** via LiteLLM (`http://127.0.0.1:3333/v1`, backend `openai/glm-5.3-flash`, subscription-backed, HTTP 200 verified `2026-12-25`; size `max_tokens` above reasoning overhead since a 32-token smoke used 31 reasoning tokens).
 
-### Scheme 6 — End-to-End Parity, Operator UX & Release Qualification · ready
+### Scheme 6 — End-to-End Parity, Operator UX & Release Qualification · done
 
 Combine the three engineering tracks in one operator journey. Apply S-QA@1 once per material unit, keeping review independent, constructive and proportionate. Under EP-007, code can check syntax, schemas, structured counts and exact constraints. A calibrated model or human reviewer must assess meaning in context. Never score semantics with lexical matches.
 
@@ -102,8 +102,8 @@ flowchart LR
   end
 
   subgraph S6["6 · Operator UX and release"]
-    WUQUAL01["WU-QUAL-01<br/>Cross-provider E2E<br/>ready"]
-    WUQUAL02["WU-QUAL-02<br/>Release review<br/>future"]
+    WUQUAL01["WU-QUAL-01<br/>Cross-provider E2E<br/>done"]
+    WUQUAL02["WU-QUAL-02<br/>Release review<br/>done"]
   end
 
   WUH0 --> WUH1
@@ -146,15 +146,13 @@ flowchart LR
   WUGOV03 --> WUQUAL02
 
   classDef done fill:#E8F8F0,stroke:#047857,stroke-width:2px,color:#064E3B,font-weight:600;
-  class WUPLAT20,WUH3,WUGOV01,WUGOV02,WUGOV03,WUGOV04,WUPERS00,WUORCH01,WUORCH02,WUORCH03,WUORCH04,WUPERS01,WUPERS02,WUPROV01,WUPROV02,WUPROV03 done;
+  class WUPLAT20,WUH3,WUGOV01,WUGOV02,WUGOV03,WUGOV04,WUPERS00,WUORCH01,WUORCH02,WUORCH03,WUORCH04,WUPERS01,WUPERS02,WUPROV01,WUPROV02,WUPROV03,WUQUAL01,WUQUAL02 done;
   classDef superseded fill:#F1F1EE,stroke:#78716C,stroke-width:1.5px,stroke-dasharray:5 4,color:#57534E;
   class WUH0,WUH1,WUH2 superseded;
   classDef inprogress fill:#DBEAFE,stroke:#1D4ED8,stroke-width:2px,color:#1E3A8A,font-weight:600;
   classDef ready fill:#EBF3FE,stroke:#1D4ED8,stroke-width:2px,color:#172554,font-weight:600;
-  class WUQUAL01 ready;
   classDef gated fill:#FEF6E4,stroke:#B45309,stroke-width:1.9px,color:#451A03;
   classDef future fill:#F3EFE2,stroke:#78716C,stroke-width:1.7px,color:#292524;
-  class WUQUAL02 future;
 ```
 
 ## Work Unit Register
@@ -180,8 +178,8 @@ flowchart LR
 | `WU-PROV-01` | Providers | `done` | live agent | `WU-GOV-04` | — | `task-20261221-0002`, `native-agent` | **Live ACP recovery** — Zero-dep AcpLiveRecovery harness + surgical AcpAdapter interop fixes (-32602/-32603 unavailable-session mapping, session_info/1, capability-gated session/close) and fixture + gated live tests. | Passed 2026-12-25: 33/33 offline ACP tests (155/155 root mix check) plus 3/3 live OpenCode 1.19.3 traces (native_load across killed PID 3917114 -> 3917235, crash settlement, unavailable fallback, session isolation). |
 | `WU-PROV-02` | Providers | `done` | external processes | `WU-GOV-04` | `WU-PROV-01` | `task-20261221-0002` | **Native adapters** — Zero-dep StdioJsonLineSession plus CodexAdapter (:codex), ClaudeAdapter (:claude), PiAdapter (:pi), and OpenCodeAdapter (:opencode), test/support/fake_native_providers.mjs, and AdapterContract + behavioral suites. | Passed 2026-12-25: 31/31 fixture contract/interrupt/crash/resume tests (196/196 root mix check, 0 warnings) plus gated live CLI discovery probe (codex 0.180.0, claude 2.1.358, pi 1.3.0, opencode 1.19.3 initialize; zero LLM tokens, zero GPU). |
 | `WU-PROV-03` | Providers | `done` | litellm-cloud (or local GPU) | `WU-GOV-04` | `WU-GOV-03` | `task-20261221-0002`, `gpu-stewardship-if-local-gpu` | **LiteLLM & MCP** — Zero-dep LiteLLMConfig (safe reasoning max_tokens floor >= 512, GET /models readiness) and McpClient (Streamable-HTTP JSON/SSE, openai_tool_bridge/2), plus offline fixture and live conformance tests (zero local GPU usage). | Passed 2026-12-25: 5/5 offline fixture tests plus 3/3 live conformance tests (readiness, streamed LITELLM_STREAM_OK, and read-only ContextForge Mentality governance_list round-trip via glm-5.3-flash in 5.7 s). |
-| `WU-QUAL-01` | Integration | `ready` | integration | `WU-ORCH-02`, `WU-ORCH-03`, `WU-ORCH-04`, `WU-PERS-01`, `WU-PERS-02`, `WU-PROV-01`, `WU-PROV-02`, `WU-PROV-03` | — | `v0.1.17`, `gpu-stewardship-if-local-gpu` | **Cross-provider E2E** — Cross-provider integration suite for operator-visible approvals, queued work, switches, checkpoint restore, delegation and restart. | Trace operator actions through authenticated transport to projected state and output. Compare with the pinned contract and label every fixture and live path. Live OpenAI-compatible paths use glm-5.3-flash via LiteLLM with zero local GPU usage; apply the 3x30m probe gate to any local GPU run. |
-| `WU-QUAL-02` | Independent reviewer | `future` | review | `WU-QUAL-01`, `WU-GOV-03` | — | `S-QA@1`, `EP-007` | **Release review** — One independent S-QA@1 milestone audit against pinned parity, operator UX and recovery evidence. | Record release or hold with material findings. Use deterministic checks for formal constraints only and calibrated contextual critique for meaning. Leave unsupported claims unresolved. |
+| `WU-QUAL-01` | Integration | `done` | integration | `WU-ORCH-02`, `WU-ORCH-03`, `WU-ORCH-04`, `WU-PERS-01`, `WU-PERS-02`, `WU-PROV-01`, `WU-PROV-02`, `WU-PROV-03` | — | `v0.1.17`, `gpu-stewardship-if-local-gpu` | **Cross-provider E2E** — `adapters/t3_code_web/test/t3_code_web/cross_provider_e2e_test.exs` (3 `@tag :fixture` + 1 gated `@tag :live_litellm`) plus shared `test/support/transport_clients.ex` and wired runtime paths (`CheckpointRestoreSafety`/`CheckpointRollbackService` in `EffectExecutor.execute_rollback/3`, `ContextHandoffBudget` in `Orchestrator.build_context_handoff/6`, `CommandOutputHub` on `Runtime.pubsub`). | Passed 2026-12-25 (`3e4a9a10`): 202/0/7 root `mix check`, 6/0 `t3_code_sqlite`, 10/0/1 `t3_code_web`, live OpenCode CLI `1.19.3` / ACP `1.17.7` (3/0), live `glm-5.3-flash` E2E (1/0 on rerun, zero local GPU). |
+| `WU-QUAL-02` | Independent reviewer | `done` | review | `WU-QUAL-01`, `WU-GOV-03` | — | `S-QA@1`, `EP-007` | **Release review** — Independent `S-QA@1` release audit cycle recorded in [RELEASE_QUALIFICATION_SQA1.md](RELEASE_QUALIFICATION_SQA1.md) (initial `HOLD` → bounded wiring/doc/`TRADEMARK.md` remediations at `3e4a9a10` → continuation `RELEASE`). | Cleared 2026-12-25 with verdict `RELEASE` (qualified backend-only Elixir/OTP harness, Option `W1` shim boundary and standalone deferred modules explicitly qualified, `sanitize_check.py` OK). |
 
 ## GPU Stewardship & Non-Distortion Policy
 

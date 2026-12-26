@@ -5,7 +5,8 @@
 Pinned upstream parity target: **`pingdotgg/t3code` `v0.1.17`** (`7d83e0cad934e53da313b1e4e410695d9706669d`, published `2026-12-19T03:06:50Z`).
 
 - Roadmap: [ROADMAP.md](ROADMAP.md)
-- Work graph (DAG): [docs/WORK_GRAPH.md](docs/WORK_GRAPH.md) ([JSON](docs/WORK_GRAPH.json) · [HTML](docs/WORK_GRAPH.html)) — **16/21 units done** (`3` superseded, `1` ready: `WU-QUAL-01`, `1` future: `WU-QUAL-02`; Schemes 1–5 complete)
+- Work graph (DAG): [docs/WORK_GRAPH.md](docs/WORK_GRAPH.md) ([JSON](docs/WORK_GRAPH.json) · [HTML](docs/WORK_GRAPH.html)) — **18/21 units done** (`3` historical `superseded`, `0` remaining; Schemes 1–6 complete)
+- Release qualification (`S-QA@1`): [docs/RELEASE_QUALIFICATION_SQA1.md](docs/RELEASE_QUALIFICATION_SQA1.md) (**`RELEASE`**, commit `3e4a9a10`)
 - Decisions & logs: [docs/decision-log.md](docs/decision-log.md) · [docs/abeyant-intent-log.md](docs/abeyant-intent-log.md) · [docs/insight-log.md](docs/insight-log.md) · [docs/task-log.md](docs/task-log.md)
 
 ## Layout (Zero-Dependency Core + Isolated Adapters)
