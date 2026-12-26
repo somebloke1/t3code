@@ -1,0 +1,433 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Elixir general agentic system · Project work graph</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    font-family: var(--font-sans, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .wrap {
+    width: 100%;
+    max-width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .panel {
+    background: #FAF8F0;
+    color: #1C1E21;
+    border: 1px solid #D6D0C0;
+    border-radius: var(--radius, 8px);
+    padding: 16px;
+  }
+  .hdr {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  .title-block h2 {
+    margin: 0;
+    font-size: 13.5px;
+    font-weight: 650;
+    color: #1C1E21;
+  }
+  .subtitle {
+    margin: 2px 0 0 0;
+    font-size: 11px;
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+    color: #57534E;
+  }
+  .controls {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  button.ctrl {
+    appearance: none;
+    border: 1px solid #C9C2B0;
+    background: #F3EFE2;
+    color: #1C1E21;
+    border-radius: calc(var(--radius, 8px) - 2px);
+    padding: 4px 8px;
+    font-size: 11px;
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+    cursor: pointer;
+  }
+  button.ctrl:hover { border-color: #1D4ED8; background: #EDE7D6; }
+  button.ctrl.active {
+    background: #EBF3FE;
+    border-color: #1D4ED8;
+    color: #172554;
+    font-weight: 600;
+  }
+  .legend-strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+    margin-bottom: 10px;
+    font-size: 11px;
+  }
+  .leg-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 7px;
+    border-radius: calc(var(--radius, 8px) - 3px);
+    border: 1px solid #C9C2B0;
+    color: #1C1E21;
+  }
+  .leg-done { background: #E8F8F0; border-color: #047857; color: #064E3B; }
+  .leg-active { background: #DBEAFE; border-color: #1D4ED8; color: #1E3A8A; }
+  .leg-ready { background: #EBF3FE; border-color: #1D4ED8; color: #172554; }
+  .leg-gated { background: #FEF6E4; border-color: #B45309; color: #451A03; }
+  .leg-blocked { background: #F3ECFF; border-color: #6D28D9; color: #2E1065; }
+  .leg-future { background: #F3EFE2; border-color: #78716C; color: #292524; }
+  .leg-superseded { background: #F1F1EE; border: 1px dashed #78716C; color: #57534E; text-decoration: line-through; }
+  .canvas-scroll {
+    width: 100%;
+    overflow-x: auto;
+    border: 1px solid #D6D0C0;
+    border-radius: calc(var(--radius, 8px) - 2px);
+    background: #FDFCF5;
+    padding: 12px;
+  }
+  #diagram-mount { width: 100%; min-width: 0; }
+  #diagram-mount svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    margin: 0 auto;
+    background: #FDFCF5;
+  }
+  .cards {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 12px;
+  }
+  @media (max-width: 680px) {
+    .cards { grid-template-columns: 1fr; }
+  }
+  .card {
+    background: #F5F2E6;
+    border: 1px solid #D6D0C0;
+    border-radius: calc(var(--radius, 8px) - 2px);
+    padding: 9px 11px;
+    font-size: 11px;
+    color: #292524;
+  }
+  .card h3 {
+    margin: 0 0 4px 0;
+    font-size: 11.5px;
+    font-weight: 650;
+    color: #1C1E21;
+  }
+  .card p { margin: 0; line-height: 1.4; }
+  .card code {
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+    font-size: 10.5px;
+    color: #172554;
+  }
+  .status-line {
+    margin-top: 8px;
+    font-size: 11px;
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+    color: #57534E;
+  }
+  .status-line.error { color: #B91C1C; }
+  details {
+    margin-top: 8px;
+    font-size: 11px;
+    color: #57534E;
+  }
+  details summary { cursor: pointer; font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace); }
+  pre#mermaid-source-view {
+    margin: 6px 0 0 0;
+    padding: 8px;
+    background: #F5F2E6;
+    border: 1px solid #D6D0C0;
+    border-radius: 6px;
+    overflow-x: auto;
+    font-size: 10.5px;
+    color: #1C1E21;
+  }
+  body { background:#FAF8F0; }
+  .panel { min-width:0; }
+  .title-block h1 { font-size:18px; line-height:1.25; margin:0 0 6px; }
+  .subtitle, .card, .card h3, .legend-strip, button.ctrl, details { font-size:12px; }
+  .subtitle { overflow-wrap:anywhere; }
+  .leg-superseded { text-decoration:none; }
+  .cards { margin:0 0 12px; }
+  .card h3 { color:#534837; }
+  .card p { line-height:1.5; }
+  .canvas-scroll { max-height:78vh; overflow:auto; }
+  a { color:#194799; text-underline-offset:2px; }
+  .canvas-scroll:focus-visible, button:focus-visible { outline:2px solid #194799; }
+  @media print { .canvas-scroll { max-height:none; overflow:visible; } .controls { display:none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="panel">
+    <div class="hdr">
+      <div class="title-block">
+        <h1>Elixir general agentic system · Project work graph</h1>
+        <p class="subtitle">21 units · 6 schemes · 30 hard edges · 8 advisory edges · 2026-12-25</p>
+        <p class="subtitle">Trial 3 · 4af7466 · T3 Code v0.1.17 · <a href="WORK_GRAPH.json">Canonical JSON</a> · <a href="WORK_GRAPH.md">Work unit register</a></p>
+      </div>
+      <div class="controls">
+        <button class="ctrl active" data-zoom="fit" type="button">Fit</button>
+        <button class="ctrl" data-zoom="100" type="button">100%</button>
+        <button class="ctrl" data-zoom="140" type="button">140%</button>
+        <button class="ctrl" id="copy-btn" type="button">Copy Mermaid</button>
+      </div>
+    </div>
+
+    <div class="legend-strip">
+      <span class="leg-item leg-done" data-status="done"><strong>done (16)</strong></span>
+      <span class="leg-item leg-superseded" data-status="superseded"><strong>superseded (3)</strong></span>
+      <span class="leg-item leg-active" data-status="in-progress"><strong>in-progress (0)</strong></span>
+      <span class="leg-item leg-ready" data-status="ready"><strong>ready (1)</strong></span>
+      <span class="leg-item leg-gated" data-status="decision-gated"><strong>decision-gated (0)</strong></span>
+      <span class="leg-item leg-future" data-status="future"><strong>future (1)</strong></span>
+      <span class="leg-item">Solid → hard dependency · Dotted ⇢ advisory input</span>
+    </div>
+    <div class="cards">
+      <article class="card"><h3>Past · 5 units · 2 done · 3 superseded</h3><p>Trial 3 is the OTP baseline. Trials 0–2 preserve the queue work, the Qwen route and the core-dump failure that led to runner fixes.</p></article>
+      <article class="card"><h3>Present · 4 units · 4 done</h3><p>Graduation (<code>1a,2a,4a</code>), full governance (<code>3a</code>), Mentality host-path verification, GPU probe and unified graph are complete.</p></article>
+      <article class="card"><h3>Future · 12 units · 10 done · 1 ready · 1 future</h3><p>Schemes 1–5 done (<code>WU-ORCH-04</code> verified). Remaining: <code>WU-QUAL-01</code> (ready) → <code>WU-QUAL-02</code> (future).</p></article>
+    </div>
+    <div class="canvas-scroll" role="region" aria-label="Dependency graph" tabindex="0">
+      <div id="diagram-mount"></div>
+    </div>
+    <p class="subtitle">Graduated repo · <code>apps/server-elixir</code> (zero-dep core + isolated <code>adapters/</code> per <code>DEC-007</code>).</p>
+    <p class="subtitle">Scheme status · 5 done · 0 in-progress · 1 ready · 0 decision-gated · 0 future</p>
+    <p class="subtitle">GPU gate · Check <a href="../scripts/README.md">active workloads</a> before any local GPU load (3 low samples, 30 min apart). Active non-GPU route: <code>glm-5.3-flash</code> via LiteLLM (subscription, HTTP 200 verified 2026-12-25).</p>
+    <p class="subtitle">Parallel rule · Run <code>scripts/validate-work-graph.mjs --parallel-ready</code>; parallelize iff high-confidence independent (disjoint tracks, zero direct/transitive coupling).</p>
+    <div class="status-line" id="status-line" role="status">Rendering Mermaid 11 diagram...</div>
+    <details>
+      <summary>Show Mermaid source</summary>
+      <pre tabindex="-1" id="mermaid-source-view"></pre>
+    </details>
+  </div>
+</div>
+
+<script id="mermaid-source" type="text/plain">flowchart TB
+  subgraph S1["1 · Trials and platform"]
+    WUH0["WU-H0<br/>Trial 0 · Queue core<br/>superseded"]
+    WUH1["WU-H1<br/>Trial 1 · Qwen route<br/>superseded"]
+    WUH2["WU-H2<br/>Trial 2 · Core dump<br/>superseded"]
+    WUPLAT20["WU-PLAT-20<br/>Platform v0.20.0<br/>done"]
+    WUH3["WU-H3<br/>Trial 3 · OTP baseline<br/>done"]
+  end
+
+  subgraph S2["2 · Governance and graduation"]
+    WUGOV01["WU-GOV-01<br/>GPU activity probe<br/>done"]
+    WUGOV02["WU-GOV-02<br/>Unified project DAG<br/>done"]
+    WUGOV03["WU-GOV-03<br/>Governance review<br/>done"]
+    WUGOV04["WU-GOV-04<br/>Workspace decision<br/>done"]
+  end
+
+  subgraph S3["3 · Orchestration V2"]
+    WUORCH01["WU-ORCH-01<br/>Reset and fork guards<br/>done"]
+    WUORCH02["WU-ORCH-02<br/>Git checkpoints<br/>done"]
+    WUORCH03["WU-ORCH-03<br/>Handoff budgets<br/>done"]
+    WUORCH04["WU-ORCH-04<br/>Delegation cohorts<br/>done"]
+  end
+
+  subgraph S4["4 · Storage and transport"]
+    WUPERS00["WU-PERS-00<br/>Dependency decision<br/>done"]
+    WUPERS01["WU-PERS-01<br/>SQLite and recovery<br/>done"]
+    WUPERS02["WU-PERS-02<br/>Authenticated RPC/WS<br/>done"]
+  end
+
+  subgraph S5["5 · Provider conformance"]
+    WUPROV01["WU-PROV-01<br/>Live ACP recovery<br/>done"]
+    WUPROV02["WU-PROV-02<br/>Native adapters<br/>done"]
+    WUPROV03["WU-PROV-03<br/>LiteLLM & MCP<br/>done"]
+  end
+
+  subgraph S6["6 · Operator UX and release"]
+    WUQUAL01["WU-QUAL-01<br/>Cross-provider E2E<br/>ready"]
+    WUQUAL02["WU-QUAL-02<br/>Release review<br/>future"]
+  end
+
+  WUH0 --> WUH1
+  WUH2 --> WUPLAT20
+  WUH1 -.-> WUH3
+  WUH2 -.-> WUH3
+  WUH3 --> WUGOV02
+  WUPLAT20 --> WUGOV02
+  WUGOV01 --> WUGOV02
+  WUH1 --> WUGOV02
+  WUGOV02 --> WUGOV03
+  WUGOV02 --> WUGOV04
+  WUGOV03 -.-> WUGOV04
+  WUGOV04 --> WUORCH01
+  WUORCH01 --> WUORCH02
+  WUORCH01 --> WUORCH03
+  WUGOV04 --> WUORCH04
+  WUORCH03 -.-> WUORCH04
+  WUGOV02 --> WUPERS00
+  WUGOV03 -.-> WUPERS00
+  WUPERS00 --> WUPERS01
+  WUGOV04 --> WUPERS01
+  WUPERS00 --> WUPERS02
+  WUGOV04 --> WUPERS02
+  WUPERS01 -.-> WUPERS02
+  WUGOV04 --> WUPROV01
+  WUGOV04 --> WUPROV02
+  WUPROV01 -.-> WUPROV02
+  WUGOV04 --> WUPROV03
+  WUGOV03 -.-> WUPROV03
+  WUORCH02 --> WUQUAL01
+  WUORCH03 --> WUQUAL01
+  WUORCH04 --> WUQUAL01
+  WUPERS01 --> WUQUAL01
+  WUPERS02 --> WUQUAL01
+  WUPROV01 --> WUQUAL01
+  WUPROV02 --> WUQUAL01
+  WUPROV03 --> WUQUAL01
+  WUQUAL01 --> WUQUAL02
+  WUGOV03 --> WUQUAL02
+
+  classDef done fill:#E8F8F0,stroke:#047857,stroke-width:2px,color:#064E3B,font-weight:600;
+  class WUPLAT20,WUH3,WUGOV01,WUGOV02,WUGOV03,WUGOV04,WUPERS00,WUORCH01,WUORCH02,WUORCH03,WUORCH04,WUPERS01,WUPERS02,WUPROV01,WUPROV02,WUPROV03 done;
+  classDef superseded fill:#F1F1EE,stroke:#78716C,stroke-width:1.5px,stroke-dasharray:5 4,color:#57534E;
+  class WUH0,WUH1,WUH2 superseded;
+  classDef inprogress fill:#DBEAFE,stroke:#1D4ED8,stroke-width:2px,color:#1E3A8A,font-weight:600;
+  classDef ready fill:#EBF3FE,stroke:#1D4ED8,stroke-width:2px,color:#172554,font-weight:600;
+  class WUQUAL01 ready;
+  classDef gated fill:#FEF6E4,stroke:#B45309,stroke-width:1.9px,color:#451A03;
+  classDef future fill:#F3EFE2,stroke:#78716C,stroke-width:1.7px,color:#292524;
+  class WUQUAL02 future;</script>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+<script>
+(async () => {
+  const srcEl = document.getElementById('mermaid-source');
+  const srcView = document.getElementById('mermaid-source-view');
+  const mount = document.getElementById('diagram-mount');
+  const statusEl = document.getElementById('status-line');
+  const copyBtn = document.getElementById('copy-btn');
+  const src = srcEl.textContent.trim();
+  srcView.textContent = src;
+
+  const zoomButtons = Array.from(document.querySelectorAll('button.ctrl[data-zoom]'));
+  let naturalWidth = 0;
+
+  function applyZoom(mode) {
+    const svg = mount.querySelector('svg');
+    if (!svg) return;
+    zoomButtons.forEach((b) => b.classList.toggle('active', b.dataset.zoom === mode));
+    if (mode === 'fit') {
+      svg.style.width = '100%';
+      svg.style.maxWidth = '100%';
+      svg.style.height = 'auto';
+    } else {
+      const pct = Number(mode) / 100;
+      const baseW = naturalWidth || svg.getBoundingClientRect().width || 900;
+      svg.style.width = `${Math.round(baseW * pct)}px`;
+      svg.style.maxWidth = 'none';
+      svg.style.height = 'auto';
+    }
+  }
+
+  zoomButtons.forEach((btn) => {
+    btn.addEventListener('click', () => applyZoom(btn.dataset.zoom));
+  });
+
+  copyBtn.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(src);
+      copyBtn.textContent = 'Copied';
+      setTimeout(() => { copyBtn.textContent = 'Copy Mermaid'; }, 1400);
+    } catch {
+      srcView.closest('details').open = true;
+      const range = document.createRange();
+      range.selectNodeContents(srcView);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      srcView.focus();
+      copyBtn.textContent = 'Source selected';
+      setTimeout(() => { copyBtn.textContent = 'Copy Mermaid'; }, 1400);
+    }
+  });
+
+  if (typeof mermaid === 'undefined') {
+    statusEl.textContent = 'Mermaid library failed to load (open online or inspect source below).';
+    statusEl.classList.add('error');
+    console.error('MERMAID_LOAD_ERROR: global mermaid undefined');
+    return;
+  }
+
+  try {
+    const font = getComputedStyle(document.documentElement).getPropertyValue('--font-sans').trim() || 'system-ui, -apple-system, sans-serif';
+    mermaid.initialize({
+      startOnLoad: false,
+      securityLevel: 'strict',
+      theme: 'base',
+      flowchart: {
+        htmlLabels: false,
+        curve: 'basis',
+        nodeSpacing: 22,
+        rankSpacing: 34,
+        padding: 12
+      },
+      themeVariables: {
+        fontFamily: font,
+        fontSize: '12px',
+        background: '#FDFCF5',
+        primaryColor: '#F5F2E6',
+        primaryTextColor: '#1C1E21',
+        primaryBorderColor: '#8C8573',
+        secondaryColor: '#FAF8F0',
+        secondaryTextColor: '#1C1E21',
+        secondaryBorderColor: '#9C9583',
+        tertiaryColor: '#F3EFE2',
+        tertiaryTextColor: '#1C1E21',
+        tertiaryBorderColor: '#8C8573',
+        clusterBkg: '#F5F2E6',
+        clusterBorder: '#9C9583',
+        lineColor: '#44403C',
+        textColor: '#1C1E21',
+        titleColor: '#1C1E21',
+        edgeLabelBackground: '#FDFCF5',
+        nodeTextColor: '#1C1E21'
+      }
+    });
+
+    const { svg } = await mermaid.render('work-graph-svg', src);
+    mount.innerHTML = svg;
+    const svgEl = mount.querySelector('svg');
+    if (svgEl) {
+      const vb = svgEl.viewBox && svgEl.viewBox.baseVal;
+      naturalWidth = vb && vb.width ? vb.width : svgEl.getBoundingClientRect().width;
+      svgEl.removeAttribute('height');
+      svgEl.style.backgroundColor = '#FDFCF5';
+      applyZoom('fit');
+    }
+    statusEl.textContent = 'Rendered via Mermaid 11 (Ivory Edition) · exact cross-node edges & gates live in docs/WORK_GRAPH.json and docs/WORK_GRAPH.md.';
+    console.log('MERMAID_RENDER_OK');
+  } catch (err) {
+    statusEl.textContent = `Mermaid render error: ${err && err.message ? err.message : String(err)}`;
+    statusEl.classList.add('error');
+    console.error('MERMAID_RENDER_ERROR', err);
+  }
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,30 @@
+{
+  "schema": "elixir-general-agentic-system-upstream-pins/1",
+  "updatedAt": "2026-12-26",
+  "repoLayout": "apps/server-elixir (elixir-port branch of pingdotgg/t3code fork)",
+  "forkScope": "Elixir/OTP agentic harness backend (not the GUI)",
+  "upstreamT3Code": {
+    "repo": "pingdotgg/t3code",
+    "version": "v0.1.17",
+    "commit": "7d83e0cad934e53da313b1e4e410695d9706669d",
+    "publishedAt": "2026-12-19T03:06:50Z"
+  },
+  "toolchain": {
+    "elixir": "~> 1.18",
+    "erlangOtp": "27",
+    "node": ">= 22"
+  },
+  "nonGpuGatewayRoute": {
+    "endpointEnv": "LITELLM_BASE_URL",
+    "modelEnv": "LITELLM_MODEL",
+    "apiKeyEnv": "LITELLM_API_KEY",
+    "defaultModelAlias": "glm-5.3-flash",
+    "localGpuRequired": false
+  },
+  "historicalBaseline": {
+    "sourceLabel": "Trial 3 OTP baseline",
+    "version": "v0.19.0",
+    "commit": "4af746604efa855912c913e6658bb505d95d27a7",
+    "matterSha256": "4ba9e37221676eef674a8df9530b793f1c40024dc09e7d555b78151c1250edb7"
+  }
+}

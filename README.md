@@ -1,3 +1,5 @@
+> **Elixir Harness Fork (`elixir-port` branch):** This fork of **T3 Code** (`pingdotgg/t3code`, pinned to `v0.1.17`) implements the **agentic harness backend — not the GUI — in Elixir/OTP** under [`apps/server-elixir/`](./apps/server-elixir/README.md). It is designed to pair with the existing upstream web UI (`apps/web/`) over authenticated RPC/WebSocket (`apps/server-elixir/adapters/t3_code_web/`). Porting the GUI itself to Elixir is intentionally deferred as an optional later phase.
+
 <p align="center">
   <a href="https://t3.codes">
     <img src="./assets/prod/t3-black-web-icon-192x192.png" width="80" height="80" alt="T3 Code logo" />

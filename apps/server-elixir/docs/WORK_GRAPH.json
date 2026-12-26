@@ -1,0 +1,624 @@
+{
+  "schema": "elixir-general-agentic-system-work-graph/1",
+  "mutable": true,
+  "updatedAt": "2026-12-25",
+  "ownerRepo": "apps/server-elixir",
+  "baselinePins": {
+    "graduatedRepo": {
+      "repo": "apps/server-elixir",
+      "graduatedAt": "2026-12-25",
+      "sourceTrial": "elixir-general-agentic-system-3",
+      "sourceCommit": "4af746604efa855912c913e6658bb505d95d27a7",
+      "decisions": [
+        "1a",
+        "2a",
+        "3a",
+        "4a",
+        "6b"
+      ]
+    },
+    "trial0": {
+      "repo": "elixir-general-agentic-system",
+      "version": "v0.17.0",
+      "templateCommit": "ef07ebd845b95b9d6a71eafc8613e26aae48bbd6",
+      "commit": "6c2f45c8daec2cdbb4381f15257fcc2a78ea753d",
+      "run": 1,
+      "status": "limit_reached",
+      "completedStages": 7,
+      "stageLimit": 7,
+      "matterSha256": "92b825e9b0e421c27d38428ab598bbf16811974d66188d1299ba69b7096441d1",
+      "lib": {
+        "pattern": "lib/**/*.ex",
+        "files": 5,
+        "lines": 2818
+      },
+      "test": {
+        "pattern": "test/**/*.exs",
+        "files": 6,
+        "lines": 4126
+      }
+    },
+    "trial1": {
+      "repo": "elixir-general-agentic-system-1",
+      "version": "v0.17.0",
+      "templateCommit": "ef07ebd845b95b9d6a71eafc8613e26aae48bbd6",
+      "commit": "0ca09a30dff6237eb946a78684f02fdb1297967d",
+      "run": 1,
+      "status": "stopped",
+      "completedStages": 6,
+      "stageLimit": 20,
+      "matterSha256": "f7cd06d2f0b731124ab7d06862ad10b283850e3a204a183d7598b11a62a75f52"
+    },
+    "trial2": {
+      "repo": "elixir-general-agentic-system-2",
+      "version": "v0.19.0",
+      "templateCommit": "f68d7e0f7ac7c7fb8850cb8bffad92ecb457d388",
+      "commit": "31e0366b180efddcfa9ed96424babbf350ec1d9e",
+      "run": 1,
+      "status": "failed",
+      "completedStages": 0,
+      "stageLimit": 5,
+      "matterSha256": "553db68de30ecedff967e9edc7342e9d91a068156f8f8b9a5170b0764b7d05f7"
+    },
+    "trial3": {
+      "repo": "elixir-general-agentic-system-3",
+      "version": "v0.19.0",
+      "templateCommit": "71d457f2e9fae94c1aca831973684d81ad068be7",
+      "commit": "4af746604efa855912c913e6658bb505d95d27a7",
+      "run": 1,
+      "status": "limit_reached",
+      "completedStages": 7,
+      "stageLimit": 7,
+      "matterSha256": "4ba9e37221676eef674a8df9530b793f1c40024dc09e7d555b78151c1250edb7",
+      "lib": {
+        "pattern": "lib/**/*.ex",
+        "files": 29,
+        "lines": 15753
+      },
+      "test": {
+        "pattern": "test/**/*.exs",
+        "files": 11,
+        "lines": 6306
+      }
+    },
+    "upstreamT3Code": {
+      "repo": "pingdotgg/t3code",
+      "version": "v0.1.17",
+      "commit": "7d83e0cad934e53da313b1e4e410695d9706669d"
+    },
+    "intentionLoop": {
+      "repo": "orchestration-platform",
+      "version": "v0.20.0",
+      "commit": "0c80a82066120ea032dad2759d1507164f5ffa45"
+    },
+    "epistemicHarnessExemplar": {
+      "repo": "dag-exemplar",
+      "commit": "47df518522728f8293a4d7523e4d15dbc3cdb3a5",
+      "schema": "dag-exemplar-work-graph/1",
+      "readOnly": true
+    },
+    "litellmCloudRoute": {
+      "endpoint": "http://127.0.0.1:3333/v1",
+      "alias": "glm-5.3-flash",
+      "backend": "openai/glm-5.3-flash",
+      "billing": "subscription",
+      "verifiedAt": "2026-12-25",
+      "localGpuRequired": false
+    }
+  },
+  "mutationPolicy": {
+    "updateTriggers": [
+      "New trial result, selected commit, platform version or accepted upstream pin.",
+      "Operator decision on execution mode, pending steer, ledger authority or dependencies.",
+      "Changed deliverable, status, gate, dependency or verified conformance evidence.",
+      "Changed GPU policy or probe behavior. Keep transient utilization out of baseline pins."
+    ],
+    "invariants": [
+      "Keep the union of dependsOn (hard) and softDependsOn (advisory) edges acyclic. Every ID must resolve and belong to exactly one scheme.",
+      "Edit docs/WORK_GRAPH.json first and update docs/WORK_GRAPH.md and docs/WORK_GRAPH.html in lockstep.",
+      "Keep all historical .run/, .operator/, matter/, controlDigest and matterDigest inputs immutable. Treat sibling trials, intention-loop and dag-exemplar as read-only during graph maintenance.",
+      "Use the operator-selected destination for implementation. A ready unit does not authorize edits to a trial, disposition of a signal or a model switch.",
+      "GPU Stewardship & Non-Distortion Policy (gpu-stewardship-3x30m-inactive-check). Always check active models and workloads with scripts/gpu-activity-probe.mjs before loading different local GPU models. Pause 30 minutes between checks. Reserve or use GPUs only after 3 consecutive low-utilization periods and confirmation of availability. Never displace active workloads or distort the project to bypass a GPU wait. Selected non-GPU route: glm-5.3-flash via LiteLLM (http://127.0.0.1:3333/v1, subscription-backed, HTTP 200 verified 2026-12-25).",
+      "EP-007 permits deterministic checks of syntax, schema, structured counts and exact constraints. Use calibrated contextual model or human critique for meaning. Leave unavailable semantic review unresolved.",
+      "Parallel Execution Independence Policy: Always consult docs/WORK_GRAPH.json (via node scripts/validate-work-graph.mjs --parallel-ready) before dispatching parallel work. Execute units in parallel if and only if there is high confidence in their relative independence (all hard dependsOn met, zero direct or transitive softDependsOn coupling between them, and disjoint subsystem/write surfaces). Serialize same-track or softDependsOn-coupled pairs by default unless explicit file-level isolation is verified."
+    ]
+  },
+  "strategicPlans": [
+    {
+      "scheme": 1,
+      "title": "Scheme 1 — Historical Trial Lineage & Platform Hardening",
+      "status": "done",
+      "horizon": "Past",
+      "units": [
+        "WU-H0",
+        "WU-H1",
+        "WU-H2",
+        "WU-PLAT-20",
+        "WU-H3"
+      ]
+    },
+    {
+      "scheme": 2,
+      "title": "Scheme 2 — Governance Integration, Deterministic GPU Probe & Repo Graduation",
+      "status": "done",
+      "horizon": "Present",
+      "units": [
+        "WU-GOV-01",
+        "WU-GOV-02",
+        "WU-GOV-03",
+        "WU-GOV-04"
+      ]
+    },
+    {
+      "scheme": 3,
+      "title": "Scheme 3 — Orchestration V2 Parity Closure",
+      "status": "done",
+      "horizon": "Future",
+      "units": [
+        "WU-ORCH-01",
+        "WU-ORCH-02",
+        "WU-ORCH-03",
+        "WU-ORCH-04"
+      ]
+    },
+    {
+      "scheme": 4,
+      "title": "Scheme 4 — Durable Persistence, Crash Recovery & Authenticated Transport",
+      "status": "done",
+      "horizon": "Future",
+      "units": [
+        "WU-PERS-00",
+        "WU-PERS-01",
+        "WU-PERS-02"
+      ]
+    },
+    {
+      "scheme": 5,
+      "title": "Scheme 5 — Native Provider Adapters & Live Conformance",
+      "status": "done",
+      "horizon": "Future",
+      "units": [
+        "WU-PROV-01",
+        "WU-PROV-02",
+        "WU-PROV-03"
+      ]
+    },
+    {
+      "scheme": 6,
+      "title": "Scheme 6 — End-to-End Parity, Operator UX & Release Qualification",
+      "status": "ready",
+      "horizon": "Future",
+      "units": [
+        "WU-QUAL-01",
+        "WU-QUAL-02"
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "id": "WU-H0",
+      "track": "1-history",
+      "title": "Trial 0 · Queue core",
+      "owner": "Trial 0",
+      "status": "superseded",
+      "compute": "historical",
+      "dependsOn": [],
+      "softDependsOn": [],
+      "gates": [],
+      "deliverables": [
+        "v0.17.0 · 6c2f45c · 7/7 limit_reached. Queue and provider primitives in 5 .ex files (2,818 lines) and 6 .exs files (4,126 lines)."
+      ],
+      "acceptanceGate": "Trial 1 seedSource matches the stage 7 candidate 004 commit and matter digest."
+    },
+    {
+      "id": "WU-H1",
+      "track": "1-history",
+      "title": "Trial 1 · Qwen route",
+      "owner": "Trial 1",
+      "status": "superseded",
+      "compute": "historical",
+      "dependsOn": [
+        "WU-H0"
+      ],
+      "softDependsOn": [],
+      "gates": [],
+      "deliverables": [
+        "v0.17.0 · 0ca09a3 · 6/20 stopped. Repeated OrchestrationV2 queue work and a verified LiteLLM/Qwen workspace route."
+      ],
+      "acceptanceGate": "Retain the authenticated two-turn result in DECISIONS.md and the recorded stop reason “Session aborted.”"
+    },
+    {
+      "id": "WU-H2",
+      "track": "1-history",
+      "title": "Trial 2 · Core dump",
+      "owner": "Trial 2",
+      "status": "superseded",
+      "compute": "historical",
+      "dependsOn": [],
+      "softDependsOn": [],
+      "gates": [],
+      "deliverables": [
+        "v0.19.0 · 31e0366b · 0/5 failed. BEAM core dump exceeded the read limit. File size (4556615680) is greater than 2 GiB."
+      ],
+      "acceptanceGate": "Match the run failure to the platform register and corrective commit 71d457f."
+    },
+    {
+      "id": "WU-PLAT-20",
+      "track": "1-history",
+      "title": "Platform v0.20.0",
+      "owner": "intention-loop",
+      "status": "done",
+      "compute": "platform",
+      "dependsOn": [
+        "WU-H2"
+      ],
+      "softDependsOn": [],
+      "gates": [],
+      "deliverables": [
+        "0c80a82 includes --ulimit core=0 and streaming shaFile (71d457f), operator-console/, persistent historian.mjs, atomic signal claims and stage progress sync (60ddcca), and docs/custodians.md."
+      ],
+      "acceptanceGate": "Verify these changes against WORK_REGISTER.md. Only the earlier 71d457f scaffold applies to Trial 3."
+    },
+    {
+      "id": "WU-H3",
+      "track": "1-history",
+      "title": "Trial 3 · OTP baseline",
+      "owner": "Trial 3",
+      "status": "done",
+      "compute": "historical",
+      "dependsOn": [],
+      "softDependsOn": [
+        "WU-H1",
+        "WU-H2"
+      ],
+      "gates": [
+        "dec-20261221-0001",
+        "dec-20261221-0003"
+      ],
+      "deliverables": [
+        "v0.19.0 at 71d457f · 4af7466 · 7/7 limit_reached. Orchestration V2, ACP, OpenAI-compatible Qwen adapter and local ledgers.",
+        "29 .ex files (15,753 lines) and 11 .exs files (6,306 lines)."
+      ],
+      "acceptanceGate": "Stage 7 selection matches the run commit. TASKS.md and the platform register report 126 passing ExUnit tests. Native ACP recovery remains unverified."
+    },
+    {
+      "id": "WU-GOV-01",
+      "track": "2-governance",
+      "title": "GPU activity probe",
+      "owner": "Trial 0",
+      "status": "done",
+      "compute": "read-only telemetry",
+      "dependsOn": [],
+      "softDependsOn": [],
+      "gates": [],
+      "deliverables": [
+        "Node ≥22, no dependencies. scripts/gpu-activity-probe.mjs, scripts/gpu-activity-probe.test.mjs and scripts/README.md."
+      ],
+      "acceptanceGate": "All 7 offline tests pass. A read-only --once sample detected local-gpu-workload on both RTX 3090s with readyToReserve false."
+    },
+    {
+      "id": "WU-GOV-02",
+      "track": "2-governance",
+      "title": "Unified project DAG",
+      "owner": "Trial 0",
+      "status": "done",
+      "compute": "cpu-offline",
+      "dependsOn": [
+        "WU-H3",
+        "WU-PLAT-20",
+        "WU-GOV-01",
+        "WU-H1"
+      ],
+      "softDependsOn": [],
+      "gates": [],
+      "deliverables": [
+        "Canonical docs/WORK_GRAPH.json, Markdown register and Ivory HTML viewer covering all four trial results."
+      ],
+      "acceptanceGate": "Every ID belongs to one scheme. Both diagrams match all statuses and typed edges. The combined graph sorts without cycles."
+    },
+    {
+      "id": "WU-GOV-03",
+      "track": "2-governance",
+      "title": "Governance review",
+      "owner": "Project maintainer",
+      "status": "done",
+      "compute": "review",
+      "dependsOn": [
+        "WU-GOV-02"
+      ],
+      "softDependsOn": [],
+      "gates": [
+        "oq-20261221-0001",
+        "EP-007",
+        "S-QA@1"
+      ],
+      "deliverables": [
+        "Adopted AGENTS.md, ROADMAP.md, UPSTREAM_PINS.json, .contextforge.json, docs/custodians.md, docs/{decision-log,abeyant-intent-log,insight-log,task-log}.md, scripts/validate-work-graph.mjs (--parallel-ready), and GPU stewardship in apps/server-elixir (DEC-006 / 3a).",
+        "Resolved oq-20261221-0001 (/matter EACCES) by operating from the host checkout path with verified live mentality_server writes alongside canonical git-tracked project-doc-logs."
+      ],
+      "acceptanceGate": "Cleared 2026-12-25 via operator decision 3a: governance files present, Mentality MCP write path verified on host checkout path, pins, ownership, EP-007 and S-QA@1 documented."
+    },
+    {
+      "id": "WU-GOV-04",
+      "track": "2-governance",
+      "title": "Workspace decision",
+      "owner": "Operator",
+      "status": "done",
+      "compute": "decision",
+      "dependsOn": [
+        "WU-GOV-02"
+      ],
+      "softDependsOn": [
+        "WU-GOV-03"
+      ],
+      "gates": [
+        "execution-mode",
+        "pending-steer",
+        "P0-archive"
+      ],
+      "deliverables": [
+        "Graduated Trial 3 matter/ + Trial 0 docs/ & scripts/ into standalone repo apps/server-elixir (1a / DEC-004); cleaned Trial 0 duplicates (4a / DEC-009).",
+        "Archived/superseded Trial 3 pending steer 001797906120336-000000-8a39ffda.json (2a / DEC-005); preserved all four trial archives read-only."
+      ],
+      "acceptanceGate": "Cleared 2026-12-25 via operator decisions 1a, 2a, 4a. Baseline mix check passed 126/126 tests on host mise Elixir 1.18.4 / OTP 27.3.4.14."
+    },
+    {
+      "id": "WU-ORCH-01",
+      "track": "3-orchestration",
+      "title": "Reset and fork guards",
+      "owner": "Orchestration",
+      "status": "done",
+      "compute": "cpu-offline",
+      "dependsOn": [
+        "WU-GOV-04"
+      ],
+      "softDependsOn": [],
+      "gates": [
+        "selected-workspace",
+        "stage-7-regression"
+      ],
+      "deliverables": [
+        "Added Orchestrator.superseded_for_fresh_context_events/3 (immediate, prepared, and queued-promotion fresh_context: true starts), stale handoff guards in EffectExecutor.resolve_handoff_and_fork/2 and load_provider_thread/8, and :source_checkpoint_pending guard on thread.fork.",
+        "Added 5 ExUnit regression tests in test/t3_code/orchestration/stage7_reset_and_fork_guards_test.exs."
+      ],
+      "acceptanceGate": "Passed 2026-12-25: 35/35 focused orchestration tests and 143/143 root mix check tests (0 warnings, 0 failures)."
+    },
+    {
+      "id": "WU-ORCH-02",
+      "track": "3-orchestration",
+      "title": "Git checkpoints",
+      "owner": "Orchestration",
+      "status": "done",
+      "compute": "cpu-offline",
+      "dependsOn": [
+        "WU-ORCH-01"
+      ],
+      "softDependsOn": [],
+      "gates": [
+        "task-20261221-0003-A"
+      ],
+      "deliverables": [
+        "Zero-dep CheckpointService (hidden refs/t3code/checkpoints/* via temp GIT_INDEX_FILE), CheckpointRestoreSafety, CheckpointCaptureService, CheckpointRollbackService, and real temp-repo tests in git_checkpoint_service_test.exs."
+      ],
+      "acceptanceGate": "Passed 2026-12-25: 5/5 real Git repo & Runtime integration tests plus 155/155 root mix check (0 warnings, HEAD/branch/.git/index preserved, unsafe restores refused)."
+    },
+    {
+      "id": "WU-ORCH-03",
+      "track": "3-orchestration",
+      "title": "Handoff budgets",
+      "owner": "Orchestration",
+      "status": "done",
+      "compute": "cpu-offline",
+      "dependsOn": [
+        "WU-ORCH-01"
+      ],
+      "softDependsOn": [],
+      "gates": [
+        "task-20261221-0003-B"
+      ],
+      "deliverables": [
+        "Zero-dep ContextHandoffBudget (16k default token cap, 64k byte cap, ConversationHistory boundary/fork lineage), BackgroundCompaction (0.65 trigger + event invalidation), and IdleCompaction (cache-expiry window + /compact & pending-work guards)."
+      ],
+      "acceptanceGate": "Passed 2026-12-25: 9/9 tests in handoff_budget_and_compaction_test.exs (196/196 root mix check, 0 warnings) verifying both sides of budget, compaction invalidation, and fork history without restoring cleared context."
+    },
+    {
+      "id": "WU-ORCH-04",
+      "track": "3-orchestration",
+      "title": "Delegation cohorts",
+      "owner": "Orchestration",
+      "status": "done",
+      "compute": "cpu-offline",
+      "dependsOn": [
+        "WU-GOV-04"
+      ],
+      "softDependsOn": [
+        "WU-ORCH-03"
+      ],
+      "gates": [
+        "task-20261221-0003-C"
+      ],
+      "deliverables": [
+        "Zero-dep T3Code.Orchestration.DelegatedTaskCohorts implementing delegated_task.* event-sourced cohort state machine, runtime-mode non-escalation (mirroring delegatedTaskModes.ts), 5 wake policies, and replay reducer."
+      ],
+      "acceptanceGate": "Passed 2026-12-25: 6/6 tests covering staggered completion, cancellation, failure, runtime-mode non-escalation, all 5 wake policies, and exact replay without double-waking."
+    },
+    {
+      "id": "WU-PERS-00",
+      "track": "4-persistence",
+      "title": "Dependency decision",
+      "owner": "Project maintainer",
+      "status": "done",
+      "compute": "decision",
+      "dependsOn": [
+        "WU-GOV-02"
+      ],
+      "softDependsOn": [
+        "WU-GOV-03"
+      ],
+      "gates": [
+        "dec-20261221-0002",
+        "task-20261221-0004"
+      ],
+      "deliverables": [
+        "Option 6b (DEC-007): keep root core app (Contracts, Orchestration default memory Store, Provider) strictly deps: [].",
+        "Extract T3Code.Orchestration.StoreBackend behaviour and isolate exqlite and bandit/websock_adapter inside sibling Mix apps under adapters/ (adapters/t3_code_sqlite, adapters/t3_code_web) with pinned mix.lock."
+      ],
+      "acceptanceGate": "Cleared 2026-12-25 via operator decision 6b and recorded in DEC-007."
+    },
+    {
+      "id": "WU-PERS-01",
+      "track": "4-persistence",
+      "title": "SQLite and recovery",
+      "owner": "Runtime",
+      "status": "done",
+      "compute": "cpu-offline",
+      "dependsOn": [
+        "WU-PERS-00",
+        "WU-GOV-04"
+      ],
+      "softDependsOn": [],
+      "gates": [
+        "task-20261221-0004"
+      ],
+      "deliverables": [
+        "Zero-dep core: T3Code.Orchestration.StoreBackend, StoreBackend.Memory, pluggable Store/Runtime.recover/2, ProviderRuntimeRecoveryService wired to EffectExecutor (:\"provider-runtime.continue\").",
+        "Isolated adapter: adapters/t3_code_sqlite with exqlite 0.44.0 (WAL, synchronous=FULL, BEGIN IMMEDIATE txns, root deps: [] preserved)."
+      ],
+      "acceptanceGate": "Passed 2026-12-25: 9/9 root recovery/outbox tests, 143/143 root mix check, and 6/6 adapters/t3_code_sqlite tests including forced restart recovery through the live EffectWorker :turns lane."
+    },
+    {
+      "id": "WU-PERS-02",
+      "track": "4-persistence",
+      "title": "Authenticated RPC/WS",
+      "owner": "Transport",
+      "status": "done",
+      "compute": "cpu-loopback",
+      "dependsOn": [
+        "WU-PERS-00",
+        "WU-GOV-04"
+      ],
+      "softDependsOn": [
+        "WU-PERS-01"
+      ],
+      "gates": [
+        "task-20261221-0004"
+      ],
+      "deliverables": [
+        "Option W1 (DEC-010): isolated adapters/t3_code_web (bandit 1.16.0, plug 1.21.0, websock_adapter 0.7.2) with constant-time Auth, camelCase WireProjection, ThreadLiveEventCoalescer, CommandOutputHub, allowlist CommandDecoder, RpcHandler, RpcSocket, Router, and Server (root deps: [] preserved)."
+      ],
+      "acceptanceGate": "Passed 2026-12-25: 6/6 loopback HTTP + RFC 6455 WebSocket tests (0 warnings) verifying 401 rejection, coalesced live stream, command output frames, and afterSequence reconnect replay."
+    },
+    {
+      "id": "WU-PROV-01",
+      "track": "5-providers",
+      "title": "Live ACP recovery",
+      "owner": "Providers",
+      "status": "done",
+      "compute": "live agent",
+      "dependsOn": [
+        "WU-GOV-04"
+      ],
+      "softDependsOn": [],
+      "gates": [
+        "task-20261221-0002",
+        "native-agent"
+      ],
+      "deliverables": [
+        "Zero-dep AcpLiveRecovery harness + surgical AcpAdapter interop fixes (-32602/-32603 unavailable-session mapping, session_info/1, capability-gated session/close) and fixture + gated live tests."
+      ],
+      "acceptanceGate": "Passed 2026-12-25: 33/33 offline ACP tests (155/155 root mix check) plus 3/3 live OpenCode 1.19.3 traces (native_load across killed PID 3917114 -> 3917235, crash settlement, unavailable fallback, session isolation)."
+    },
+    {
+      "id": "WU-PROV-02",
+      "track": "5-providers",
+      "title": "Native adapters",
+      "owner": "Providers",
+      "status": "done",
+      "compute": "external processes",
+      "dependsOn": [
+        "WU-GOV-04"
+      ],
+      "softDependsOn": [
+        "WU-PROV-01"
+      ],
+      "gates": [
+        "task-20261221-0002"
+      ],
+      "deliverables": [
+        "Zero-dep StdioJsonLineSession plus CodexAdapter (:codex), ClaudeAdapter (:claude), PiAdapter (:pi), and OpenCodeAdapter (:opencode), test/support/fake_native_providers.mjs, and AdapterContract + behavioral suites."
+      ],
+      "acceptanceGate": "Passed 2026-12-25: 31/31 fixture contract/interrupt/crash/resume tests (196/196 root mix check, 0 warnings) plus gated live CLI discovery probe (codex 0.180.0, claude 2.1.358, pi 1.3.0, opencode 1.19.3 initialize; zero LLM tokens, zero GPU)."
+    },
+    {
+      "id": "WU-PROV-03",
+      "track": "5-providers",
+      "title": "LiteLLM & MCP",
+      "owner": "Providers",
+      "status": "done",
+      "compute": "litellm-cloud (or local GPU)",
+      "dependsOn": [
+        "WU-GOV-04"
+      ],
+      "softDependsOn": [
+        "WU-GOV-03"
+      ],
+      "gates": [
+        "task-20261221-0002",
+        "gpu-stewardship-if-local-gpu"
+      ],
+      "deliverables": [
+        "Zero-dep T3Code.Provider.LiteLLMConfig (env-driven, safe reasoning max_tokens floor >= 512, GET /models readiness) and T3Code.Provider.McpClient (Streamable-HTTP JSON/SSE, openai_tool_bridge/2).",
+        "Offline fixture suite + gated live conformance suite in test/t3_code/provider/litellm_mcp_conformance_test.exs (zero local GPU usage)."
+      ],
+      "acceptanceGate": "Passed 2026-12-25: 5/5 offline fixture tests in mix check plus 3/3 live conformance tests (readiness, streamed LITELLM_STREAM_OK, and read-only ContextForge Mentality governance_list round-trip via glm-5.3-flash in 5.7 s)."
+    },
+    {
+      "id": "WU-QUAL-01",
+      "track": "6-qualification",
+      "title": "Cross-provider E2E",
+      "owner": "Integration",
+      "status": "ready",
+      "compute": "integration",
+      "dependsOn": [
+        "WU-ORCH-02",
+        "WU-ORCH-03",
+        "WU-ORCH-04",
+        "WU-PERS-01",
+        "WU-PERS-02",
+        "WU-PROV-01",
+        "WU-PROV-02",
+        "WU-PROV-03"
+      ],
+      "softDependsOn": [],
+      "gates": [
+        "v0.1.17",
+        "gpu-stewardship-if-local-gpu"
+      ],
+      "deliverables": [
+        "Cross-provider integration suite for operator-visible approvals, queued work, switches, checkpoint restore, delegation and restart."
+      ],
+      "acceptanceGate": "Trace operator actions through authenticated transport to projected state and output. Compare with the pinned contract and label every fixture and live path. Live OpenAI-compatible paths use glm-5.3-flash via LiteLLM with zero local GPU usage; apply the 3x30m probe gate to any local GPU run."
+    },
+    {
+      "id": "WU-QUAL-02",
+      "track": "6-qualification",
+      "title": "Release review",
+      "owner": "Independent reviewer",
+      "status": "future",
+      "compute": "review",
+      "dependsOn": [
+        "WU-QUAL-01",
+        "WU-GOV-03"
+      ],
+      "softDependsOn": [],
+      "gates": [
+        "S-QA@1",
+        "EP-007"
+      ],
+      "deliverables": [
+        "One independent S-QA@1 milestone audit against pinned parity, operator UX and recovery evidence."
+      ],
+      "acceptanceGate": "Record release or hold with material findings. Use deterministic checks for formal constraints only and calibrated contextual critique for meaning. Leave unsupported claims unresolved."
+    }
+  ]
+}
