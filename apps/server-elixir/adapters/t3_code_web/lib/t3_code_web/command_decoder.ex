@@ -152,6 +152,11 @@ defmodule T3CodeWeb.CommandDecoder do
 
   @creation_sources %{
     "user" => :user,
+    "web" => :user,
+    "mobile" => :user,
+    "mcp" => :user,
+    "provider" => :system,
+    "server" => :system,
     "system" => :system,
     "fork" => :fork,
     "delegate" => :delegate,
@@ -255,12 +260,33 @@ defmodule T3CodeWeb.CommandDecoder do
         Map.get(cmd, :provider_instance_id)
 
     model = Map.get(raw, "model") || Map.get(raw, :model)
-    options = Map.get(raw, "options") || Map.get(raw, :options) || %{}
+    raw_options = Map.get(raw, "options") || Map.get(raw, :options) || %{}
 
-    if is_binary(instance_id) and is_binary(model) and is_map(options) do
-      {:ok, Map.put(cmd, :model_selection, ModelSelection.new(instance_id, model, options))}
-    else
-      {:error, "invalid modelSelection"}
+    options =
+      cond do
+        is_map(raw_options) ->
+          {:ok, raw_options}
+
+        is_list(raw_options) ->
+          converted =
+            Enum.reduce(raw_options, %{}, fn
+              %{"id" => k, "value" => v}, acc when is_binary(k) -> Map.put(acc, k, v)
+              %{id: k, value: v}, acc when is_binary(k) -> Map.put(acc, k, v)
+              _other, acc -> acc
+            end)
+
+          {:ok, converted}
+
+        true ->
+          :error
+      end
+
+    case options do
+      {:ok, opts_map} when is_binary(instance_id) and is_binary(model) ->
+        {:ok, Map.put(cmd, :model_selection, ModelSelection.new(instance_id, model, opts_map))}
+
+      _ ->
+        {:error, "invalid modelSelection"}
     end
   end
 

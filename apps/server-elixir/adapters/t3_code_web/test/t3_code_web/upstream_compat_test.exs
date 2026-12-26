@@ -491,4 +491,243 @@ defmodule T3CodeWeb.UpstreamCompatTest do
 
     WsClient.close(ws)
   end
+
+  test "Browser E2E compatibility: providerInstances, models, launchThread, visibleTurnItems, startup streams, batch frames, and Effect v4 errors" do
+    %{port: port, token: token, rt: rt} = start_stack()
+    {:ok, ws} = WsClient.connect(port, "/ws?orchestrationProtocol=2&token=#{token}")
+
+    # 1. Batch JSON array dispatch + startup streams + providerInstances + models
+    :ok =
+      WsClient.send_json(ws, [
+        %{
+          "_tag" => "Request",
+          "id" => "cfg",
+          "tag" => "subscribeServerConfig",
+          "payload" => %{}
+        },
+        %{
+          "_tag" => "Request",
+          "id" => "pc",
+          "tag" => "subscribeProjectClones",
+          "payload" => %{}
+        },
+        %{
+          "_tag" => "Request",
+          "id" => "tm",
+          "tag" => "subscribeTerminalMetadata",
+          "payload" => %{}
+        },
+        %{
+          "_tag" => "Request",
+          "id" => "vcs",
+          "tag" => "subscribeVcsStatus",
+          "payload" => %{"cwd" => "/tmp/test-workspace"}
+        },
+        %{
+          "_tag" => "Request",
+          "id" => "st",
+          "tag" => "scheduledTasks.subscribe",
+          "payload" => %{}
+        }
+      ])
+
+    {:ok, cfg_chunk, _, ws} = WsClient.recv_until_match(ws, &(&1["requestId"] == "cfg"))
+    [%{"config" => cfg}] = cfg_chunk["values"]
+
+    assert [%{"instanceId" => "prov-compat", "models" => [%{"slug" => "default"}]}] =
+             cfg["providers"]
+
+    assert cfg["settings"]["providerInstances"]["prov-compat"]["enabled"] == true
+    assert cfg["settings"]["providerInstances"]["prov-compat"]["driver"] == "scripted"
+
+    {:ok, pc_chunk, _, ws} = WsClient.recv_until_match(ws, &(&1["requestId"] == "pc"))
+    assert pc_chunk["values"] == [[]]
+
+    {:ok, tm_chunk, _, ws} = WsClient.recv_until_match(ws, &(&1["requestId"] == "tm"))
+    assert [%{"type" => "snapshot", "terminals" => []}] = tm_chunk["values"]
+
+    {:ok, vcs_chunk, _, ws} = WsClient.recv_until_match(ws, &(&1["requestId"] == "vcs"))
+
+    assert [%{"_tag" => "snapshot", "local" => %{"isRepo" => false}, "remote" => nil}] =
+             vcs_chunk["values"]
+
+    {:ok, st_chunk, _, ws} = WsClient.recv_until_match(ws, &(&1["requestId"] == "st"))
+    assert [%{"tasks" => []}] = st_chunk["values"]
+
+    # 2. Unary startup helpers
+    ws =
+      Enum.reduce(
+        [
+          {"prb", "server.probe", %{}, &assert(is_binary(&1["serverTime"]))},
+          {"lim", "server.getProviderRuntimeModeLimits", %{"instanceId" => "prov-compat"},
+           &assert(&1 == %{"limits" => []})},
+          {"ref", "server.refreshProviders", %{"omitProviders" => true},
+           &assert(&1 == %{"providers" => []})},
+          {"act", "server.reportClientActivity", %{}, &assert(is_nil(&1))},
+          {"rf", "projects.readFile",
+           %{"cwd" => "/tmp/test-workspace", "relativePath" => "t3.json", "allowMissing" => true},
+           &assert(&1["exists"] == false and &1["relativePath"] == "t3.json")}
+        ],
+        ws,
+        fn {id, tag, payload, check}, acc_ws ->
+          :ok =
+            WsClient.send_json(acc_ws, %{
+              "_tag" => "Request",
+              "id" => id,
+              "tag" => tag,
+              "payload" => payload
+            })
+
+          {:ok, resp, _, next_ws} = WsClient.recv_until_match(acc_ws, &(&1["requestId"] == id))
+          assert resp["exit"]["_tag"] == "Success"
+          check.(resp["exit"]["value"])
+          next_ws
+        end
+      )
+
+    # 3. Effect v4 exit_failure cause array + commandId/commandType on dispatch error
+    :ok =
+      WsClient.send_json(ws, %{
+        "_tag" => "Request",
+        "id" => "bad-cmd",
+        "tag" => "orchestration.dispatchCommand",
+        "payload" => %{"type" => "nope.command", "commandId" => "cmd-bad-1"}
+      })
+
+    {:ok, bad_exit, _, ws} = WsClient.recv_until_match(ws, &(&1["requestId"] == "bad-cmd"))
+
+    assert [
+             %{
+               "_tag" => "Fail",
+               "error" => %{
+                 "_tag" => "OrchestrationV2DispatchCommandError",
+                 "commandId" => "cmd-bad-1",
+                 "commandType" => "nope.command"
+               }
+             }
+           ] = bad_exit["exit"]["cause"]
+
+    # 4. orchestration.launchThread + normalized ThreadProjection + visibleTurnItems
+    :ok =
+      WsClient.send_json(ws, %{
+        "_tag" => "Request",
+        "id" => "sh-live",
+        "tag" => "orchestration.subscribeShell",
+        "payload" => %{}
+      })
+
+    {:ok, _sh_init, _, ws} = WsClient.recv_until_match(ws, &(&1["requestId"] == "sh-live"))
+
+    :ok =
+      WsClient.send_json(ws, %{
+        "_tag" => "Request",
+        "id" => "launch-1",
+        "tag" => "orchestration.launchThread",
+        "payload" => %{
+          "commandId" => "cmd-launch-1",
+          "creationSource" => "web",
+          "threadId" => "thr-launch-e2e",
+          "projectId" => "prj-launch",
+          "title" => "Launched E2E",
+          "modelSelection" => %{"instanceId" => "prov-compat", "model" => "default"},
+          "runtimeMode" => "full-access",
+          "interactionMode" => "default",
+          "workspaceStrategy" => %{"cwd" => "/tmp/test-workspace"},
+          "initialMessage" => %{"messageId" => "msg-launch-1", "text" => "hello"}
+        }
+      })
+
+    {:ok, launch_exit, seen, ws} =
+      WsClient.recv_until_match(ws, &(&1["_tag"] == "Exit" and &1["requestId"] == "launch-1"))
+
+    assert launch_exit["exit"]["_tag"] == "Success"
+    proj = launch_exit["exit"]["value"]["projection"]
+    assert proj["thread"]["id"] == "thr-launch-e2e"
+    assert proj["thread"]["creationSource"] == "web"
+    assert proj["thread"]["runtimeMode"] == "full-access"
+    assert hd(proj["runs"])["explicitQueue"] == nil
+    assert hd(proj["attempts"])["startedModes"]["runtimeMode"] == "full-access"
+    assert length(proj["visibleTurnItems"]) >= 1
+    assert hd(proj["visibleTurnItems"])["visibility"] == "local"
+
+    # Verify shell stream event carries location: "active"
+    sh_update =
+      case Enum.find(seen, &(&1["requestId"] == "sh-live" and &1["_tag"] == "Chunk")) do
+        nil ->
+          {:ok, found, _, _} = WsClient.recv_until_match(ws, &(&1["requestId"] == "sh-live"))
+          found
+
+        found ->
+          found
+      end
+
+    assert [%{"kind" => "thread.updated", "location" => "active"}] = sh_update["values"]
+
+    # 5. Live subscribeThread receives snapshot chunks + accepts web/titleSeed/options array
+    :ok =
+      WsClient.send_json(ws, %{
+        "_tag" => "Request",
+        "id" => "sub-t",
+        "tag" => "orchestration.subscribeThread",
+        "payload" => %{"threadId" => "thr-launch-e2e"}
+      })
+
+    {:ok, _sub_t_init, _, ws} = WsClient.recv_until_match(ws, &(&1["requestId"] == "sub-t"))
+
+    :ok =
+      WsClient.send_json(ws, %{
+        "_tag" => "Request",
+        "id" => "disp-2",
+        "tag" => "orchestration.dispatchCommand",
+        "payload" => %{
+          "type" => "message.dispatch",
+          "commandId" => "cmd-msg-2",
+          "creationSource" => "web",
+          "threadId" => "thr-launch-e2e",
+          "messageId" => "msg-launch-2",
+          "text" => "second",
+          "attachments" => [],
+          "titleSeed" => "ignored title seed",
+          "deliveryIntent" => "auto",
+          "dispatchMode" => %{"type" => "queue_after_active"},
+          "modelSelection" => %{
+            "instanceId" => "prov-compat",
+            "model" => "default",
+            "options" => [%{"id" => "effort", "value" => "low"}]
+          }
+        }
+      })
+
+    {:ok, disp_exit, disp_seen, ws} =
+      WsClient.recv_until_match(ws, &(&1["_tag"] == "Exit" and &1["requestId"] == "disp-2"))
+
+    assert disp_exit["exit"]["_tag"] == "Success", "disp-2 failed: #{inspect(disp_exit)}"
+
+    sub_t_live =
+      case Enum.find(disp_seen, &(&1["requestId"] == "sub-t" and &1["_tag"] == "Chunk")) do
+        nil ->
+          {:ok, found, _, _} = WsClient.recv_until_match(ws, &(&1["requestId"] == "sub-t"))
+          found
+
+        found ->
+          found
+      end
+
+    assert [%{"kind" => "snapshot", "projection" => live_proj}] = sub_t_live["values"]
+    assert Enum.any?(live_proj["messages"], &(&1["text"] == "second"))
+
+    # Verify normalized closed->stopped and identity strength mapping on ThreadProjection
+    norm =
+      T3CodeWeb.UpstreamCompat.thread_projection(Runtime.get_projection(rt, "thr-launch-e2e"))
+
+    assert is_list(norm.visibleTurnItems)
+
+    # Verify latestVisibleMessage uses updatedAt (not createdAt)
+    shell = T3CodeWeb.UpstreamCompat.shell_snapshot(rt)
+    [shell_thread] = shell.threads
+    assert is_binary(shell_thread.latestVisibleMessage.updatedAt)
+    refute Map.has_key?(shell_thread.latestVisibleMessage, :createdAt)
+
+    WsClient.close(ws)
+  end
 end

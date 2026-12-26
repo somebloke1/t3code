@@ -13,13 +13,13 @@ This fork implements the **agentic harness backend — not the GUI — in Elixir
   - Runnable OTP server & CLI host (`apps/server-elixir/adapters/t3_code_server/`, `mix t3_code.server`) composing `t3_code` + `t3_code_sqlite` + `t3_code_web` with automatic startup `Runtime.recover/2`.
 - **Deferred / Not Included:**
   - Native Elixir GUI port (`ABI-003`) — intentionally out of scope for this backend-only fork.
-  - **Browser E2E against built `apps/web/`:** The upstream `v0.1.17` HTTP + Effect RPC JSON protocol compatibility layer is implemented and covered by loopback protocol tests in `adapters/t3_code_web/test/t3_code_web/upstream_compat_test.exs`, but live browser E2E against a compiled Vite `apps/web/` frontend has not yet been run.
+  - **Local GPU inference conformance (`ABI-001`):** Deferred until local GPU capacity is idle.
+- **Verified Live Browser E2E (`apps/web/` -> `T3CodeServer`):** Verified against the upstream `apps/web/` Vite dev proxy (`T3CODE_SINGLE_ORIGIN_DEV=1`) with a fixture `CodexAdapter` (zero LLM tokens, zero GPU): pairing-token cookie login, `settings.providerInstances` recognition, `orchestration.launchThread`, multi-turn live streaming via `orchestration.subscribeThread` snapshot updates, `visibleTurnItems` rendering, and cold-VM SQLite restart/reload persistence.
 
-## Standalone Library Modules vs Wired Runtime Flows
+## Wired Runtime Flows
 
-- **Wired into production runtime paths:** `CheckpointRestoreSafety` / `CheckpointRollbackService` (via `EffectExecutor.execute_rollback/3` on `checkpoint.rollback`), `ContextHandoffBudget.fit_handoff/2` (via `Orchestrator.build_context_handoff/6`), and `CommandOutputHub` (subscribing to `Runtime.pubsub` `{:t3_command_output_delta, ...}` broadcasts).
-- **Standalone verified library building blocks (daemon/RPC wiring deferred):** `DelegatedTaskCohorts`, `BackgroundCompaction`, and `IdleCompaction`.
-- **Restart recovery:** `T3CodeServer` (`adapters/t3_code_server/`) invokes `T3Code.Orchestration.Runtime.recover/2` automatically on boot before binding HTTP/WebSocket. Direct `T3Code.Orchestration.Runtime` embedders invoke `Runtime.recover/2` explicitly after restart.
+- **All core orchestration subsystems are wired into `T3Code.Orchestration.Runtime`:** `CheckpointRestoreSafety` / `CheckpointRollbackService` (via `EffectExecutor.execute_rollback/3` on `checkpoint.rollback`), `ContextHandoffBudget.fit_handoff/2` (via `Orchestrator.build_context_handoff/6`), `CommandOutputHub` (subscribing to `Runtime.pubsub` `{:t3_command_output_delta, ...}` broadcasts), supervised `CohortManager` (wrapping `DelegatedTaskCohorts` with live parent runtime-mode lookup, PubSub wake events, and WS/JSON-RPC/Effect RPC exposure), and supervised `CompactionScheduler` (reactive `BackgroundCompaction.should_trigger?/3` / `invalidated_by_event?/3` + periodic/on-demand `IdleCompaction.sweep/3`).
+- **Restart recovery:** `T3CodeServer` (`adapters/t3_code_server/`) invokes `T3Code.Orchestration.Runtime.recover/2` automatically on boot before binding HTTP/WebSocket, and `SqliteStoreBackend.init/1` preloads `:t3_code` domain modules so persisted projections decode safely with `:erlang.binary_to_term(blob, [:safe])` on cold BEAM restarts. Direct `T3Code.Orchestration.Runtime` embedders invoke `Runtime.recover/2` explicitly after restart.
 
 ## Quick Verification
 

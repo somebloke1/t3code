@@ -22,7 +22,6 @@ defmodule T3CodeWeb.CrossProviderE2eTest do
     CheckpointCaptureService,
     CheckpointRestoreSafety,
     CheckpointService,
-    DelegatedTaskCohorts,
     ProviderEventIngestor,
     Runtime
   }
@@ -618,11 +617,11 @@ defmodule T3CodeWeb.CrossProviderE2eTest do
   end
 
   # ---------------------------------------------------------------------------
-  # 2. Standalone library contract: DelegatedTaskCohorts (runtime/RPC deferred)
+  # 2. Live WS RPC: DelegatedTaskCohorts + CompactionScheduler
   # ---------------------------------------------------------------------------
 
   @tag :fixture
-  test "fixture standalone contract verifies DelegatedTaskCohorts non-escalation, :all_settled wake, and replay anchored to an authenticated parent thread ID" do
+  test "fixture E2E verifies CohortManager non-escalation, :all_settled WS wake push, duplicate idempotency, and CompactionScheduler RPCs over authenticated WebSocket" do
     db_dir = make_temp_dir("t3code_e2e_deleg")
     db_path = Path.join(db_dir, "deleg.sqlite3")
 
@@ -643,135 +642,147 @@ defmodule T3CodeWeb.CrossProviderE2eTest do
       })
 
     parent_id = create_res["result"]["threadId"]
-    t0 = ~U[2026-12-25 18:00:00Z]
 
-    # Escalation beyond parent mode is denied
-    assert {:error, :runtime_mode_escalation_denied} =
-             DelegatedTaskCohorts.decide(
-               DelegatedTaskCohorts.new(),
-               %{
-                 type: :create_cohort,
-                 cohort_id: "cohort-bad",
-                 parent_thread_id: parent_id,
-                 child_ids: ["c1"],
-                 parent_runtime_mode: :auto_accept_edits,
-                 child_runtime_mode: :full_access
-               },
-               now: t0
-             )
+    {_sub_res, ws} =
+      ws_rpc(ws, 2, "orchestration.v2.subscribeThread", %{
+        threadId: parent_id,
+        afterSequence: 0
+      })
 
-    # Inherited mode steps down to supported child mode (:approval_required)
-    {:ok, ev_create} =
-      DelegatedTaskCohorts.decide(
-        DelegatedTaskCohorts.new(),
-        %{
-          type: :create_cohort,
-          cohort_id: "cohort-1",
-          parent_thread_id: parent_id,
-          child_ids: ["c1", "c2"],
-          wake_policy: :all_settled,
-          parent_runtime_mode: :auto_accept_edits,
-          child_runtime_mode: :inherit,
-          supported_runtime_modes: [:approval_required]
-        },
-        now: t0
+    # Escalation beyond live parent mode ("auto-accept-edits") is denied over WS RPC
+    :ok =
+      WsClient.send_json(ws, %{
+        id: 3,
+        method: "orchestration.v2.dispatchCohort",
+        params: %{
+          command: %{
+            type: "create_cohort",
+            cohortId: "cohort-bad",
+            parentThreadId: parent_id,
+            childIds: ["c1"],
+            childRuntimeMode: "full-access"
+          }
+        }
+      })
+
+    {:ok, esc_err, _ignored, ws} = WsClient.recv_until_match(ws, &(&1["id"] == 3))
+    assert esc_err["error"]["message"] =~ "runtime_mode_escalation_denied"
+
+    # Inherited mode steps down to supported child mode ("approval-required")
+    {c_res, ws} =
+      ws_rpc(ws, 4, "orchestration.v2.dispatchCohort", %{
+        command: %{
+          type: "create_cohort",
+          cohortId: "cohort-1",
+          parentThreadId: parent_id,
+          childIds: ["c1", "c2"],
+          wakePolicy: "all-settled",
+          childRuntimeMode: "inherit",
+          supportedRuntimeModes: ["approval-required"]
+        }
+      })
+
+    assert c_res["cohort"]["children"]["c1"]["runtimeMode"] == "approval_required"
+    assert c_res["cohort"]["children"]["c2"]["runtimeMode"] == "approval_required"
+
+    # Confirm delegated_task.event pushed over subscribed WS for cohort.created
+    {:ok, created_push, _ignored, ws} =
+      WsClient.recv_until_match(
+        ws,
+        &(&1["type"] == "delegated_task.event" and
+            &1["event"]["type"] == "delegated_task.cohort.created")
       )
 
-    state =
-      Enum.reduce(
-        ev_create,
-        DelegatedTaskCohorts.new(),
-        &DelegatedTaskCohorts.apply_event(&2, &1)
-      )
+    assert created_push["parentThreadId"] == parent_id
 
-    cohort = DelegatedTaskCohorts.get_cohort(state, "cohort-1")
-    assert cohort.children["c1"].runtime_mode == :approval_required
-    assert cohort.children["c2"].runtime_mode == :approval_required
+    {_s1, ws} =
+      ws_rpc(ws, 5, "orchestration.v2.dispatchCohort", %{
+        command: %{type: "record_child_started", cohortId: "cohort-1", childId: "c1"}
+      })
 
-    {:ok, ev_s1} =
-      DelegatedTaskCohorts.decide(
-        state,
-        %{type: :record_child_started, cohort_id: "cohort-1", child_id: "c1"},
-        now: DateTime.add(t0, 1)
-      )
-
-    state = Enum.reduce(ev_s1, state, &DelegatedTaskCohorts.apply_event(&2, &1))
-
-    {:ok, ev_s2} =
-      DelegatedTaskCohorts.decide(
-        state,
-        %{type: :record_child_started, cohort_id: "cohort-1", child_id: "c2"},
-        now: DateTime.add(t0, 2)
-      )
-
-    state = Enum.reduce(ev_s2, state, &DelegatedTaskCohorts.apply_event(&2, &1))
+    {_s2, ws} =
+      ws_rpc(ws, 6, "orchestration.v2.dispatchCohort", %{
+        command: %{type: "record_child_started", cohortId: "cohort-1", childId: "c2"}
+      })
 
     # First terminal child does not wake :all_settled cohort yet
-    {:ok, ev_c1} =
-      DelegatedTaskCohorts.decide(
-        state,
-        %{
-          type: :record_child_terminal,
-          cohort_id: "cohort-1",
-          child_id: "c1",
-          status: :completed,
+    {t1_res, ws} =
+      ws_rpc(ws, 7, "orchestration.v2.dispatchCohort", %{
+        command: %{
+          type: "record_child_terminal",
+          cohortId: "cohort-1",
+          childId: "c1",
+          status: "completed",
           result: "ok"
-        },
-        now: DateTime.add(t0, 3)
-      )
+        }
+      })
 
-    assert length(ev_c1) == 1
-    assert hd(ev_c1).type == :"delegated_task.child.completed"
-    state = Enum.reduce(ev_c1, state, &DelegatedTaskCohorts.apply_event(&2, &1))
+    assert [%{"type" => "delegated_task.child.completed"}] = t1_res["events"]
 
-    # Second terminal child (cancelled) settles cohort and emits exactly one parent wake
-    {:ok, ev_c2} =
-      DelegatedTaskCohorts.decide(
-        state,
-        %{
-          type: :record_child_terminal,
-          cohort_id: "cohort-1",
-          child_id: "c2",
-          status: :cancelled
-        },
-        now: DateTime.add(t0, 4)
-      )
+    # Second terminal child settles cohort and pushes parent wake over WS
+    {t2_res, ws} =
+      ws_rpc(ws, 8, "orchestration.v2.dispatchCohort", %{
+        command: %{
+          type: "record_child_terminal",
+          cohortId: "cohort-1",
+          childId: "c2",
+          status: "cancelled"
+        }
+      })
 
     assert [
-             %{type: :"delegated_task.child.cancelled"},
-             %{type: :"delegated_task.parent.woken", payload: wake_payload}
-           ] = ev_c2
+             %{"type" => "delegated_task.child.cancelled"},
+             %{"type" => "delegated_task.parent.woken", "payload" => wake_payload}
+           ] = t2_res["events"]
 
-    assert wake_payload.parent_thread_id == parent_id
+    assert wake_payload["parentThreadId"] == parent_id
 
-    assert wake_payload.delegatedCompletion.summary == %{
-             total: 2,
-             completed: 1,
-             failed: 0,
-             cancelled: 1,
-             interrupted: 0,
-             active: 0
+    assert wake_payload["delegatedCompletion"]["summary"] == %{
+             "total" => 2,
+             "completed" => 1,
+             "failed" => 0,
+             "cancelled" => 1,
+             "interrupted" => 0,
+             "active" => 0
            }
 
-    state = Enum.reduce(ev_c2, state, &DelegatedTaskCohorts.apply_event(&2, &1))
+    {:ok, wake_push, _ignored, ws} =
+      WsClient.recv_until_match(
+        ws,
+        &(&1["type"] == "delegated_task.event" and
+            &1["event"]["type"] == "delegated_task.parent.woken")
+      )
 
-    # Duplicate terminal submission is a no-op
-    assert {:ok, []} =
-             DelegatedTaskCohorts.decide(
-               state,
-               %{
-                 type: :record_child_terminal,
-                 cohort_id: "cohort-1",
-                 child_id: "c2",
-                 status: :completed
-               },
-               now: DateTime.add(t0, 5)
-             )
+    assert wake_push["parentThreadId"] == parent_id
 
-    log = ev_create ++ ev_s1 ++ ev_s2 ++ ev_c1 ++ ev_c2
-    replayed = DelegatedTaskCohorts.replay(log)
-    assert replayed == state
-    assert length(DelegatedTaskCohorts.get_cohort(replayed, "cohort-1").wake_history) == 1
+    # Duplicate terminal submission is idempotent over WS RPC
+    {dup_res, ws} =
+      ws_rpc(ws, 9, "orchestration.v2.dispatchCohort", %{
+        command: %{
+          type: "record_child_terminal",
+          cohortId: "cohort-1",
+          childId: "c2",
+          status: "completed"
+        }
+      })
+
+    assert dup_res["events"] == []
+
+    # Query cohort and listCohorts over WS RPC (verifies MapSet JSON encoding)
+    {fetched, ws} = ws_rpc(ws, 10, "orchestration.v2.getCohort", %{cohortId: "cohort-1"})
+    assert length(fetched["wakeHistory"]) == 1
+    assert fetched["wokenReasons"] == ["all_settled"]
+
+    {listed, ws} = ws_rpc(ws, 11, "orchestration.v2.listCohorts", %{parentThreadId: parent_id})
+    assert [%{"cohortId" => "cohort-1"}] = listed
+
+    # CompactionScheduler RPC endpoints
+    {sweep_res, ws} = ws_rpc(ws, 12, "orchestration.v2.runCompactionSweep", %{})
+    assert is_list(sweep_res["plans"])
+    assert sweep_res["status"]["sweepCount"] >= 1
+
+    {comp_status, ws} = ws_rpc(ws, 13, "orchestration.v2.compactionStatus", %{})
+    assert comp_status["sweepCount"] >= 1
 
     WsClient.close(ws)
   end

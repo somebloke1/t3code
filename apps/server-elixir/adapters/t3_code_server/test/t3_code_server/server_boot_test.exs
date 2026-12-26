@@ -359,4 +359,47 @@ defmodule T3CodeServer.ServerBootTest do
                  &1.text == "Codex(after_auto_boot_recovery)")
            )
   end
+
+  test "SqliteStoreBackend.init/1 preloads domain modules so persisted projections decode with [:safe]" do
+    db_path = temp_db_path("t3_srv_safe_preload")
+
+    {:ok, s1} =
+      T3CodeServer.start_link(
+        db_path: db_path,
+        port: 0,
+        auth_token: "safe-preload-token",
+        adapters: fixture_adapters(),
+        capture_checkpoints: true
+      )
+
+    rt1 = T3CodeServer.runtime(s1)
+
+    {:ok, %{result: %{thread_id: thread_id}}} =
+      T3Code.Orchestration.Runtime.dispatch(rt1, %{
+        type: :"thread.create",
+        project_id: "prj-safe",
+        provider_instance_id: "codex-srv",
+        title: "Safe Preload Thread"
+      })
+
+    {:ok, %{result: %{run_id: r1}}} =
+      T3Code.Orchestration.Runtime.dispatch(rt1, %{
+        type: :"message.dispatch",
+        thread_id: thread_id,
+        text: "persist_for_safe_decode"
+      })
+
+    wait_until(fn ->
+      proj = T3Code.Orchestration.Runtime.get_projection(rt1, thread_id)
+      Enum.any?(proj.runs, &(&1.id == r1 and &1.status == :completed))
+    end)
+
+    T3CodeServer.stop(s1)
+
+    {:ok, backend} = T3Code.SqliteStoreBackend.init(path: db_path)
+    on_exit(fn -> T3Code.SqliteStoreBackend.close(backend) end)
+
+    assert [%{thread: %{id: ^thread_id}, runs: [%{id: ^r1, status: :completed}]}] =
+             T3Code.SqliteStoreBackend.list_projections(backend)
+  end
 end

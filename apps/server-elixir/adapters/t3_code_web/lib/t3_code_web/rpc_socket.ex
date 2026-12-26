@@ -46,6 +46,9 @@ defmodule T3CodeWeb.RpcSocket do
   @impl true
   def handle_in({payload, [opcode: :text]}, state) do
     case JSON.decode(payload) do
+      {:ok, frames} when is_list(frames) ->
+        dispatch_frame_list(frames, state)
+
       {:ok, %{"_tag" => tag} = frame} when is_binary(tag) ->
         handle_effect_rpc_frame(tag, frame, state)
 
@@ -145,6 +148,24 @@ defmodule T3CodeWeb.RpcSocket do
     end
   end
 
+  def handle_info({:t3_delegated_cohort_event, %{cohort_id: _cid} = ev}, state) do
+    parent_tid = get_in(ev, [:payload, :parent_thread_id])
+
+    if is_binary(parent_tid) and Map.has_key?(state.thread_subs, parent_tid) do
+      frame =
+        {:text,
+         JSON.encode!(%{
+           type: "delegated_task.event",
+           parentThreadId: parent_tid,
+           event: WireProjection.encode_value(ev)
+         })}
+
+      {:push, [frame], state}
+    else
+      {:ok, state}
+    end
+  end
+
   def handle_info(_other, state), do: {:ok, state}
 
   @impl true
@@ -213,6 +234,73 @@ defmodule T3CodeWeb.RpcSocket do
     {:push, [{:text, JSON.encode!(frame)}], %{state | effect_streams: streams}}
   end
 
+  defp handle_effect_rpc_request(req_id, "subscribeProjectClones", _payload, state) do
+    streams = Map.put(state.effect_streams, req_id, %{kind: :project_clones})
+    frame = EffectRpc.chunk(req_id, [[]])
+    {:push, [{:text, JSON.encode!(frame)}], %{state | effect_streams: streams}}
+  end
+
+  defp handle_effect_rpc_request(req_id, "subscribeTerminalMetadata", _payload, state) do
+    streams = Map.put(state.effect_streams, req_id, %{kind: :terminal_metadata})
+    frame = EffectRpc.chunk(req_id, [%{type: "snapshot", terminals: []}])
+    {:push, [{:text, JSON.encode!(frame)}], %{state | effect_streams: streams}}
+  end
+
+  defp handle_effect_rpc_request(req_id, "subscribeVcsStatus", _payload, state) do
+    streams = Map.put(state.effect_streams, req_id, %{kind: :vcs_status})
+
+    snapshot = %{
+      _tag: "snapshot",
+      local: %{
+        isRepo: false,
+        hasPrimaryRemote: false,
+        isDefaultRef: true,
+        refName: nil,
+        hasWorkingTreeChanges: false,
+        workingTree: %{
+          files: [],
+          insertions: 0,
+          deletions: 0
+        }
+      },
+      remote: nil
+    }
+
+    frame = EffectRpc.chunk(req_id, [snapshot])
+    {:push, [{:text, JSON.encode!(frame)}], %{state | effect_streams: streams}}
+  end
+
+  defp handle_effect_rpc_request(req_id, "subscribeVcsBranch", _payload, state) do
+    streams = Map.put(state.effect_streams, req_id, %{kind: :vcs_branch})
+    {:ok, %{state | effect_streams: streams}}
+  end
+
+  defp handle_effect_rpc_request(req_id, "subscribeWorktreeSetup", _payload, state) do
+    streams = Map.put(state.effect_streams, req_id, %{kind: :worktree_setup})
+    {:ok, %{state | effect_streams: streams}}
+  end
+
+  defp handle_effect_rpc_request(req_id, "subscribePreviewEvents", _payload, state) do
+    streams = Map.put(state.effect_streams, req_id, %{kind: :preview_events})
+    {:ok, %{state | effect_streams: streams}}
+  end
+
+  defp handle_effect_rpc_request(req_id, "subscribeDiscoveredLocalServers", _payload, state) do
+    streams = Map.put(state.effect_streams, req_id, %{kind: :discovered_servers})
+    {:ok, %{state | effect_streams: streams}}
+  end
+
+  defp handle_effect_rpc_request(req_id, "subscribeResourceTelemetry", _payload, state) do
+    streams = Map.put(state.effect_streams, req_id, %{kind: :resource_telemetry})
+    {:ok, %{state | effect_streams: streams}}
+  end
+
+  defp handle_effect_rpc_request(req_id, "scheduledTasks.subscribe", _payload, state) do
+    streams = Map.put(state.effect_streams, req_id, %{kind: :scheduled_tasks})
+    frame = EffectRpc.chunk(req_id, [%{tasks: []}])
+    {:push, [{:text, JSON.encode!(frame)}], %{state | effect_streams: streams}}
+  end
+
   defp handle_effect_rpc_request(req_id, "orchestration.subscribeShell", payload, state) do
     with {:ok, state} <- ensure_all_subscribed(state) do
       after_seq = Map.get(payload, "afterSequence")
@@ -265,19 +353,19 @@ defmodule T3CodeWeb.RpcSocket do
               after_sequence: after_seq
             )
 
-          items =
-            Enum.map(replayed, fn %StoredEvent{} = stored ->
-              wire = WireProjection.stored_event(stored)
-              %{kind: "event", sequence: wire.sequence, event: wire.event}
-            end)
+          case {replayed, UpstreamCompat.thread_detail_snapshot(state.runtime, thread_id)} do
+            {[], _} ->
+              {[%{kind: "synchronized"}], after_seq}
 
-          max_seq =
-            case List.last(replayed) do
-              %StoredEvent{sequence: s} -> s
-              nil -> after_seq
-            end
+            {_events, {:ok, %{snapshotSequence: seq, projection: proj}}} ->
+              {[
+                 %{kind: "snapshot", snapshotSequence: seq, projection: proj},
+                 %{kind: "synchronized"}
+               ], max(after_seq, seq)}
 
-          {items ++ [%{kind: "synchronized"}], max_seq}
+            {_events, :not_found} ->
+              {[%{kind: "synchronized"}], after_seq}
+          end
         else
           case UpstreamCompat.thread_detail_snapshot(state.runtime, thread_id) do
             {:ok, %{snapshotSequence: seq, projection: proj}} ->
@@ -365,11 +453,53 @@ defmodule T3CodeWeb.RpcSocket do
 
     envelope =
       case EffectRpc.dispatch_unary(ctx, tag, payload) do
-        {:ok, value} -> EffectRpc.exit_success(req_id, value)
-        {:error, err_tag, msg} -> EffectRpc.exit_failure(req_id, err_tag, msg)
+        {:ok, value} ->
+          EffectRpc.exit_success(req_id, value)
+
+        {:error, "OrchestrationV2DispatchCommandError" = err_tag, msg} ->
+          raw_cmd =
+            case Map.get(payload, "command") do
+              cmd when is_map(cmd) -> cmd
+              _ -> payload
+            end
+
+          extra = %{
+            "commandId" => Map.get(raw_cmd, "commandId") || Map.get(raw_cmd, "command_id") || "",
+            "commandType" => Map.get(raw_cmd, "type") || "unknown"
+          }
+
+          EffectRpc.exit_failure(req_id, err_tag, msg, extra)
+
+        {:error, err_tag, msg} ->
+          EffectRpc.exit_failure(req_id, err_tag, msg)
       end
 
     {:push, [{:text, JSON.encode!(envelope)}], state}
+  end
+
+  defp dispatch_frame_list(frames, state) do
+    {all_out, final_state} =
+      Enum.reduce(frames, {[], state}, fn
+        %{"_tag" => tag} = frame, {out, st} when is_binary(tag) ->
+          case handle_effect_rpc_frame(tag, frame, st) do
+            {:push, pushed, next_st} -> {out ++ pushed, next_st}
+            {:ok, next_st} -> {out, next_st}
+          end
+
+        %{"method" => method} = req, {out, st} when is_binary(method) ->
+          case handle_rpc_request(req, st) do
+            {:push, pushed, next_st} -> {out ++ pushed, next_st}
+            {:ok, next_st} -> {out, next_st}
+          end
+
+        _other, acc ->
+          acc
+      end)
+
+    case all_out do
+      [] -> {:ok, final_state}
+      out -> {:push, out, final_state}
+    end
   end
 
   defp ensure_all_subscribed(%{all_subscribed?: true} = state), do: {:ok, state}
@@ -392,10 +522,20 @@ defmodule T3CodeWeb.RpcSocket do
       {req_id, %{kind: :thread, thread_id: ^tid, last_sequence: last_seq} = sub},
       {frames, streams}
       when seq > last_seq ->
-        wire = WireProjection.stored_event(stored)
-        item = %{kind: "event", sequence: wire.sequence, event: wire.event}
-        frame = {:text, JSON.encode!(EffectRpc.chunk(req_id, [item]))}
-        {frames ++ [frame], Map.put(streams, req_id, %{sub | last_sequence: seq})}
+        case Runtime.get_projection(state.runtime, tid) do
+          nil ->
+            {frames, Map.put(streams, req_id, %{sub | last_sequence: seq})}
+
+          proj ->
+            item = %{
+              kind: "snapshot",
+              snapshotSequence: seq,
+              projection: UpstreamCompat.thread_projection(proj)
+            }
+
+            frame = {:text, JSON.encode!(EffectRpc.chunk(req_id, [item]))}
+            {frames ++ [frame], Map.put(streams, req_id, %{sub | last_sequence: seq})}
+        end
 
       _entry, acc ->
         acc

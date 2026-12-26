@@ -22,6 +22,8 @@ defmodule T3Code.Orchestration.Runtime do
   alias T3Code.Contracts.Ids
 
   alias T3Code.Orchestration.{
+    CohortManager,
+    CompactionScheduler,
     EffectExecutor,
     EffectOutbox,
     EffectWorker,
@@ -44,6 +46,8 @@ defmodule T3Code.Orchestration.Runtime do
     :session_supervisor,
     :session_manager,
     :orchestrator,
+    :cohort_manager,
+    :compaction_scheduler,
     :event_sink,
     :workers
   ]
@@ -57,6 +61,8 @@ defmodule T3Code.Orchestration.Runtime do
           session_supervisor: DynamicSupervisor.supervisor(),
           session_manager: GenServer.server(),
           orchestrator: GenServer.server(),
+          cohort_manager: GenServer.server(),
+          compaction_scheduler: GenServer.server(),
           event_sink: EventSink.t(),
           workers: %{required(T3Code.Contracts.Domain.OutboxEffect.lane()) => GenServer.server()}
         }
@@ -89,6 +95,8 @@ defmodule T3Code.Orchestration.Runtime do
       session_supervisor: via(id, :session_supervisor),
       session_manager: via(id, :session_manager),
       orchestrator: via(id, :orchestrator),
+      cohort_manager: via(id, :cohort_manager),
+      compaction_scheduler: via(id, :compaction_scheduler),
       workers: Map.new(EffectOutbox.lanes(), fn lane -> {lane, via(id, {:worker, lane})} end)
     }
 
@@ -128,6 +136,8 @@ defmodule T3Code.Orchestration.Runtime do
           session_supervisor: names.session_supervisor,
           session_manager: names.session_manager,
           orchestrator: names.orchestrator,
+          cohort_manager: names.cohort_manager,
+          compaction_scheduler: names.compaction_scheduler,
           event_sink: event_sink,
           workers: names.workers
         }
@@ -182,6 +192,41 @@ defmodule T3Code.Orchestration.Runtime do
   @spec register_adapter(t(), module(), map(), keyword()) :: :ok | {:error, term()}
   def register_adapter(%__MODULE__{adapter_registry: reg}, mod, cfg, opts \\ []) do
     AdapterRegistry.register(reg, mod, cfg, opts)
+  end
+
+  @spec dispatch_cohort(t(), map(), keyword() | map()) :: {:ok, map()} | {:error, term()}
+  def dispatch_cohort(%__MODULE__{cohort_manager: cm}, command, ctx \\ %{}) do
+    CohortManager.dispatch(cm, command, ctx)
+  end
+
+  @spec get_cohort(t(), String.t()) ::
+          T3Code.Orchestration.DelegatedTaskCohorts.cohort_state() | nil
+  def get_cohort(%__MODULE__{cohort_manager: cm}, cohort_id) do
+    CohortManager.get_cohort(cm, cohort_id)
+  end
+
+  @spec list_cohorts(t(), keyword()) :: [T3Code.Orchestration.DelegatedTaskCohorts.cohort_state()]
+  def list_cohorts(%__MODULE__{cohort_manager: cm}, opts \\ []) do
+    CohortManager.list_cohorts(cm, opts)
+  end
+
+  @spec run_compaction_sweep(t(), integer() | DateTime.t(), keyword()) :: {:ok, [map()]}
+  def run_compaction_sweep(
+        %__MODULE__{compaction_scheduler: cs},
+        now_ms \\ DateTime.utc_now(),
+        opts \\ []
+      ) do
+    CompactionScheduler.run_sweep(cs, now_ms, opts)
+  end
+
+  @spec get_prepared_compaction(t(), String.t()) :: map() | nil
+  def get_prepared_compaction(%__MODULE__{compaction_scheduler: cs}, thread_id) do
+    CompactionScheduler.get_prepared(cs, thread_id)
+  end
+
+  @spec compaction_status(t()) :: map()
+  def compaction_status(%__MODULE__{compaction_scheduler: cs}) do
+    CompactionScheduler.status(cs)
   end
 
   @doc """
@@ -286,6 +331,13 @@ defmodule T3Code.Orchestration.Runtime do
          event_sink: event_sink,
          adapter_registry: names.adapter_registry,
          max_runtime_mode: max_runtime_mode},
+        {CohortManager, name: names.cohort_manager, pubsub: pubsub, store: names.store},
+        {CompactionScheduler,
+         name: names.compaction_scheduler,
+         pubsub: pubsub,
+         store: names.store,
+         sweep_interval_ms: Keyword.get(opts, :compaction_sweep_interval_ms, 60_000),
+         compaction_opts: Keyword.get(opts, :compaction_opts, [])},
         {DynamicSupervisor, name: names.session_supervisor, strategy: :one_for_one},
         {SessionManager,
          name: names.session_manager,

@@ -138,7 +138,15 @@ defmodule T3CodeWeb.UpstreamCompat do
               status: if(meta.enabled, do: "ready", else: "disabled"),
               auth: %{status: "authenticated"},
               checkedAt: now,
-              models: [],
+              models: [
+                %{
+                  slug: "default",
+                  name: "Default",
+                  isCustom: false,
+                  isDefault: true,
+                  capabilities: nil
+                }
+              ],
               slashCommands: [],
               skills: [],
               supportsConversationRollback: caps.checkpointing.provider_can_rollback_conversation,
@@ -164,6 +172,12 @@ defmodule T3CodeWeb.UpstreamCompat do
   def server_config(%Runtime{} = runtime, meta \\ %{}) do
     meta = Map.new(meta)
     cwd = Map.get(meta, :cwd) || File.cwd!()
+    providers = providers_config(runtime)
+
+    provider_instances =
+      Map.new(providers, fn p ->
+        {p.instanceId, %{driver: p.driver, displayName: p.displayName, enabled: p.enabled}}
+      end)
 
     %{
       environment: environment_descriptor(meta),
@@ -172,7 +186,7 @@ defmodule T3CodeWeb.UpstreamCompat do
       keybindingsConfigPath: Path.join(cwd, "keybindings.json"),
       keybindings: [],
       issues: [],
-      providers: providers_config(runtime),
+      providers: providers,
       availableEditors: [],
       observability: %{
         logsDirectoryPath: Path.join(cwd, "logs"),
@@ -181,7 +195,9 @@ defmodule T3CodeWeb.UpstreamCompat do
         otlpMetricsEnabled: false,
         otlpLogsEnabled: false
       },
-      settings: %{}
+      settings: %{
+        providerInstances: provider_instances
+      }
     }
   end
 
@@ -276,7 +292,10 @@ defmodule T3CodeWeb.UpstreamCompat do
             id: latest_visible_msg.id,
             role: WireProjection.encode_value(latest_visible_msg.role),
             text: latest_visible_msg.text,
-            createdAt: WireProjection.encode_value(latest_visible_msg.created_at)
+            updatedAt:
+              WireProjection.encode_value(
+                Map.get(latest_visible_msg, :updated_at) || latest_visible_msg.created_at
+              )
           },
       latestUserMessageAt:
         latest_user_msg && WireProjection.encode_value(latest_user_msg.created_at),
@@ -289,8 +308,8 @@ defmodule T3CodeWeb.UpstreamCompat do
       settledOverride: WireProjection.encode_value(thread.settled_override),
       settledAt: WireProjection.encode_value(thread.settled_at),
       deletedAt: WireProjection.encode_value(thread.deleted_at),
-      createdBy: WireProjection.encode_value(thread.created_by),
-      creationSource: WireProjection.encode_value(thread.creation_source)
+      createdBy: WireProjection.encode_value(thread.created_by || :user),
+      creationSource: normalize_creation_source(thread.creation_source)
     }
   end
 
@@ -335,6 +354,348 @@ defmodule T3CodeWeb.UpstreamCompat do
   end
 
   @doc """
+  Projects a `ThreadProjection` into upstream `v0.1.17`
+  `OrchestrationV2ThreadProjection` wire format (`runtimeMode` kebab-case,
+  `creationSource` normalized, `lineage.rootThreadId`, `visibleTurnItems`, and
+  message/thread defaults).
+  """
+  @spec thread_projection(ThreadProjection.t()) :: map()
+  def thread_projection(%ThreadProjection{thread: %AppThread{} = thread} = proj) do
+    base = WireProjection.thread_projection(proj)
+    raw_lineage = thread.lineage || %{}
+    default_cwd = thread.worktree_path || File.cwd!()
+    default_model = (thread.model_selection && thread.model_selection.model) || "default"
+    default_driver = find_default_driver(proj)
+    root_node_id = find_root_node_id(base.nodes)
+
+    upstream_thread =
+      base.thread
+      |> Map.put("runtimeMode", format_kebab(thread.runtime_mode))
+      |> Map.put("createdBy", WireProjection.encode_value(thread.created_by || :user))
+      |> Map.put("creationSource", normalize_creation_source(thread.creation_source))
+      |> Map.put("lineage", %{
+        parentThreadId: Map.get(raw_lineage, :parent_thread_id),
+        relationshipToParent:
+          raw_lineage |> Map.get(:relationship_to_parent) |> maybe_atom_string(),
+        rootThreadId: Map.get(raw_lineage, :root_thread_id) || thread.id
+      })
+
+    upstream_runs = Enum.map(base.runs, &normalize_run/1)
+    upstream_attempts = Enum.map(base.attempts, &normalize_attempt/1)
+    upstream_nodes = Enum.map(base.nodes, &normalize_node(&1, default_driver))
+
+    upstream_sessions =
+      Enum.map(base.providerSessions, &normalize_session(&1, default_cwd, default_model))
+
+    upstream_pthreads = Enum.map(base.providerThreads, &normalize_provider_thread/1)
+    upstream_pturns = Enum.map(base.providerTurns, &normalize_provider_turn(&1, default_driver))
+    upstream_messages = Enum.map(base.messages, &normalize_message/1)
+
+    upstream_items =
+      base.turnItems
+      |> Enum.map(&normalize_turn_item(&1, default_driver, upstream_messages))
+      |> append_missing_assistant_items(thread.id, upstream_messages, upstream_runs, root_node_id)
+
+    visible_turn_items =
+      upstream_items
+      |> Enum.with_index()
+      |> Enum.map(fn {item, position} ->
+        %{
+          position: position,
+          visibility: "local",
+          sourceThreadId: thread.id,
+          sourceItemId: Map.get(item, "id"),
+          item: item
+        }
+      end)
+
+    upstream_scopes =
+      Enum.map(base.checkpointScopes, &normalize_checkpoint_scope(&1, default_cwd, root_node_id))
+
+    upstream_checkpoints =
+      Enum.map(base.checkpoints, &normalize_checkpoint(&1, root_node_id, upstream_runs))
+
+    base
+    |> Map.put(:thread, upstream_thread)
+    |> Map.put(:runs, upstream_runs)
+    |> Map.put(:attempts, upstream_attempts)
+    |> Map.put(:nodes, upstream_nodes)
+    |> Map.put(:providerSessions, upstream_sessions)
+    |> Map.put(:providerThreads, upstream_pthreads)
+    |> Map.put(:providerTurns, upstream_pturns)
+    |> Map.put(:messages, upstream_messages)
+    |> Map.put(:turnItems, upstream_items)
+    |> Map.put(:checkpointScopes, upstream_scopes)
+    |> Map.put(:checkpoints, upstream_checkpoints)
+    |> Map.put(:visibleTurnItems, visible_turn_items)
+  end
+
+  defp append_missing_assistant_items(items, thread_id, messages, runs, root_node_id) do
+    existing_msg_ids =
+      items
+      |> Enum.filter(&(Map.get(&1, "type") == "assistant_message"))
+      |> MapSet.new(&Map.get(&1, "messageId"))
+
+    extras =
+      messages
+      |> Enum.filter(fn msg ->
+        Map.get(msg, "role") == "assistant" and
+          not MapSet.member?(existing_msg_ids, Map.get(msg, "id"))
+      end)
+      |> Enum.with_index(length(items) + 1)
+      |> Enum.map(fn {msg, ordinal} ->
+        msg_id = Map.get(msg, "id")
+        run_id = Map.get(msg, "runId")
+        run = Enum.find(runs, &(&1["id"] == run_id))
+        streaming? = Map.get(msg, "streaming") == true
+        status = if streaming?, do: "running", else: "completed"
+        updated_at = Map.get(msg, "updatedAt") || Map.get(msg, "createdAt")
+
+        %{
+          "id" => "itm_msg_#{msg_id}",
+          "threadId" => thread_id,
+          "type" => "assistant_message",
+          "ordinal" => ordinal,
+          "runId" => run_id,
+          "nodeId" => Map.get(msg, "nodeId") || (run && run["rootNodeId"]) || root_node_id,
+          "providerThreadId" => run && run["providerThreadId"],
+          "providerTurnId" => nil,
+          "nativeItemRef" => nil,
+          "parentItemId" => nil,
+          "status" => status,
+          "title" => "Assistant message",
+          "messageId" => msg_id,
+          "text" => Map.get(msg, "text") || "",
+          "streaming" => streaming?,
+          "startedAt" => Map.get(msg, "createdAt"),
+          "completedAt" => if(streaming?, do: nil, else: updated_at),
+          "updatedAt" => updated_at
+        }
+      end)
+
+    items ++ extras
+  end
+
+  defp normalize_run(run) do
+    run
+    |> Map.update("explicitQueue", nil, fn
+      true -> true
+      _ -> nil
+    end)
+    |> normalize_model_selection_field()
+  end
+
+  defp normalize_attempt(att) do
+    case Map.get(att, "startedModes") do
+      %{} = modes ->
+        Map.put(
+          att,
+          "startedModes",
+          Map.put(modes, "runtimeMode", format_kebab(Map.get(modes, "runtimeMode")))
+        )
+
+      _ ->
+        att
+    end
+  end
+
+  defp normalize_node(node, default_driver) do
+    node
+    |> Map.put_new("countsForRun", Map.get(node, "kind") == "root_turn")
+    |> Map.put_new("providerThreadId", nil)
+    |> Map.put_new("providerTurnId", nil)
+    |> Map.put_new("runtimeRequestId", nil)
+    |> Map.put_new("checkpointScopeId", nil)
+    |> Map.update("nativeItemRef", nil, &normalize_provider_ref(&1, default_driver))
+  end
+
+  defp normalize_session(sess, default_cwd, default_model) do
+    status = if Map.get(sess, "status") == "closed", do: "stopped", else: Map.get(sess, "status")
+
+    caps =
+      case Map.get(sess, "capabilities") do
+        %{"identity" => %{} = identity} = c ->
+          mapped_id = Map.new(identity, fn {k, v} -> {k, map_ref_strength(v)} end)
+          Map.put(c, "identity", mapped_id)
+
+        other ->
+          other
+      end
+
+    sess
+    |> Map.put("status", status)
+    |> Map.put("capabilities", caps)
+    |> Map.put_new("cwd", default_cwd)
+    |> Map.put_new("model", default_model)
+    |> Map.put_new("createdAt", Map.get(sess, "startedAt") || Map.get(sess, "updatedAt"))
+    |> drop_if_nil("startupPhase")
+    |> drop_if_nil("startupPhaseThreadId")
+  end
+
+  defp normalize_provider_thread(pt) do
+    driver = Map.get(pt, "driver") || "codex"
+
+    pt
+    |> Map.put_new("ownerNodeId", nil)
+    |> Map.put_new("nativeConversationHeadRef", nil)
+    |> Map.update("nativeThreadRef", nil, &normalize_provider_ref(&1, driver))
+  end
+
+  defp normalize_provider_turn(turn, default_driver) do
+    turn
+    |> Map.update("promptDropped", nil, fn
+      true -> true
+      _ -> nil
+    end)
+    |> Map.update("nativeThreadRef", nil, &normalize_provider_ref(&1, default_driver))
+    |> Map.update("nativeTurnRef", nil, &normalize_provider_ref(&1, default_driver))
+  end
+
+  defp normalize_message(msg) do
+    msg
+    |> Map.put("createdBy", Map.get(msg, "createdBy") || "user")
+    |> Map.put("creationSource", normalize_creation_source(Map.get(msg, "creationSource")))
+    |> Map.put_new("attachments", [])
+    |> Map.update("followsThreadSelection", nil, fn
+      true -> true
+      _ -> nil
+    end)
+  end
+
+  defp normalize_turn_item(item, default_driver, messages) do
+    payload = Map.get(item, "payload") || %{}
+
+    base =
+      item
+      |> Map.delete("payload")
+      |> Map.update("nativeItemRef", nil, &normalize_provider_ref(&1, default_driver))
+
+    case Map.get(item, "type") do
+      "user_message" ->
+        msg_id = Map.get(payload, "messageId") || find_msg_id(messages, item["runId"], "user")
+        text = Map.get(payload, "text") || ""
+
+        base
+        |> Map.put("createdBy", "user")
+        |> Map.put("creationSource", "web")
+        |> Map.put("messageId", msg_id || item["id"])
+        |> Map.put("freshContext", false)
+        |> Map.put("inputIntent", Map.get(payload, "intent") || "turn_start")
+        |> Map.put("text", text)
+        |> Map.put("attachments", [])
+
+      "reasoning" ->
+        base
+        |> Map.put("text", Map.get(payload, "text") || "")
+        |> Map.put("streaming", item["status"] in ["pending", "starting", "running", "waiting"])
+
+      "command_execution" ->
+        base
+        |> Map.put("input", Map.get(payload, "command") || Map.get(payload, "input") || "")
+        |> maybe_put_map("output", Map.get(payload, "output"))
+        |> maybe_put_map("exitCode", Map.get(payload, "exitCode"))
+
+      "assistant_message" ->
+        msg_id =
+          Map.get(payload, "messageId") || find_msg_id(messages, item["runId"], "assistant")
+
+        base
+        |> Map.put("messageId", msg_id || item["id"])
+        |> Map.put("text", Map.get(payload, "text") || "")
+        |> Map.put("streaming", item["status"] in ["pending", "starting", "running", "waiting"])
+
+      _ ->
+        Map.merge(payload, base)
+    end
+  end
+
+  defp normalize_checkpoint_scope(scope, default_cwd, root_node_id) do
+    scope
+    |> Map.put_new("runId", nil)
+    |> Map.put_new("nodeId", root_node_id || scope["id"])
+    |> Map.put_new("parentScopeId", nil)
+    |> Map.put_new("providerThreadId", nil)
+    |> Map.put_new("kind", "root_run")
+    |> Map.put_new("ordinalWithinParent", 0)
+    |> Map.put_new("advancesAppRunCount", true)
+    |> Map.put_new("cwd", Map.get(scope, "workspaceRoot") || default_cwd)
+    |> Map.delete("workspaceRoot")
+  end
+
+  defp normalize_checkpoint(cp, root_node_id, runs) do
+    run_id = Map.get(cp, "runId")
+    run = Enum.find(runs, &(&1["id"] == run_id))
+
+    cp
+    |> Map.put_new("nodeId", (run && run["rootNodeId"]) || root_node_id || cp["id"])
+    |> Map.put_new("parentCheckpointId", nil)
+    |> Map.put_new("ordinalWithinScope", (run && run["ordinal"]) || 0)
+    |> Map.put_new("appRunOrdinal", run && run["ordinal"])
+    |> Map.put_new("ref", Map.get(cp, "gitRef") || cp["id"])
+    |> Map.put_new("status", "ready")
+    |> Map.put_new("files", Map.get(cp, "filesChanged") || [])
+    |> Map.delete("gitRef")
+    |> Map.delete("filesChanged")
+    |> Map.delete("treeSha")
+  end
+
+  defp normalize_provider_ref(nil, _driver), do: nil
+
+  defp normalize_provider_ref(%{} = ref, default_driver) do
+    ref
+    |> Map.put_new("driver", default_driver)
+    |> Map.update("strength", "weak", &map_ref_strength/1)
+  end
+
+  defp map_ref_strength("stable"), do: "strong"
+  defp map_ref_strength("ephemeral"), do: "weak"
+  defp map_ref_strength("strong"), do: "strong"
+  defp map_ref_strength("weak"), do: "weak"
+  defp map_ref_strength("none"), do: "none"
+  defp map_ref_strength(_), do: "weak"
+
+  defp drop_if_nil(map, key) do
+    if is_nil(Map.get(map, key)), do: Map.delete(map, key), else: map
+  end
+
+  defp normalize_model_selection_field(%{"modelSelection" => %{} = ms} = map) do
+    cleaned =
+      case Map.get(ms, "options") do
+        %{} = opts when map_size(opts) == 0 -> Map.delete(ms, "options")
+        _ -> ms
+      end
+
+    Map.put(map, "modelSelection", cleaned)
+  end
+
+  defp normalize_model_selection_field(map), do: map
+
+  defp find_default_driver(%ThreadProjection{provider_threads: [pt | _]}),
+    do: to_string(pt.driver)
+
+  defp find_default_driver(%ThreadProjection{provider_sessions: [ps | _]}),
+    do: to_string(ps.driver)
+
+  defp find_default_driver(_), do: "codex"
+
+  defp find_root_node_id(nodes) do
+    case Enum.find(nodes, &(&1["kind"] == "root_turn")) || List.first(nodes) do
+      %{"id" => id} -> id
+      _ -> nil
+    end
+  end
+
+  defp find_msg_id(messages, run_id, role) do
+    case Enum.find(messages, &(&1["runId"] == run_id and &1["role"] == role)) do
+      %{"id" => id} -> id
+      _ -> nil
+    end
+  end
+
+  defp maybe_put_map(map, _k, nil), do: map
+  defp maybe_put_map(map, k, v), do: Map.put(map, k, v)
+
+  @doc """
   Builds an upstream `OrchestrationV2ThreadDetailSnapshot`.
   """
   @spec thread_detail_snapshot(Runtime.t(), String.t()) :: {:ok, map()} | :not_found
@@ -344,7 +705,7 @@ defmodule T3CodeWeb.UpstreamCompat do
         {:ok,
          %{
            snapshotSequence: latest_sequence(runtime),
-           projection: WireProjection.thread_projection(proj)
+           projection: thread_projection(proj)
          }}
 
       nil ->
@@ -368,7 +729,7 @@ defmodule T3CodeWeb.UpstreamCompat do
         {:ok,
          %{
            snapshotSequence: latest_sequence(runtime),
-           projection: WireProjection.thread_projection(proj),
+           projection: thread_projection(proj),
            historyCursor: nil,
            hasMoreHistory: false,
            latestLocalTurnOrdinal: latest_ordinal
@@ -450,7 +811,8 @@ defmodule T3CodeWeb.UpstreamCompat do
         %{kind: "thread.deleted", sequence: seq, threadId: tid}
 
       %ThreadProjection{} = proj ->
-        %{kind: "thread.updated", sequence: seq, thread: thread_shell(proj)}
+        location = if is_nil(proj.thread.archived_at), do: "active", else: "archive"
+        %{kind: "thread.updated", sequence: seq, location: location, thread: thread_shell(proj)}
 
       nil ->
         %{kind: "cursor", sequence: seq}
@@ -485,6 +847,14 @@ defmodule T3CodeWeb.UpstreamCompat do
   end
 
   defp format_kebab(str) when is_binary(str), do: String.replace(str, "_", "-")
+
+  defp normalize_creation_source(src) when src in [:web, :mobile, :mcp, :provider, :server],
+    do: Atom.to_string(src)
+
+  defp normalize_creation_source(src) when src in ["web", "mobile", "mcp", "provider", "server"],
+    do: src
+
+  defp normalize_creation_source(_), do: "web"
 
   defp detect_os do
     case :os.type() do

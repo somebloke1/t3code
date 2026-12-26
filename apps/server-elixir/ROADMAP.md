@@ -2,11 +2,12 @@
 
 **Graduated:** `2026-12-25` (from Trial 3 `4af7466` + Trial 0 governance/DAG assets)
 **Target parity:** `pingdotgg/t3code` `v0.1.17` (`7d83e0cad934e53da313b1e4e410695d9706669d`)
-**Fork scope:** Unofficial Elixir/OTP **agentic harness backend — not the GUI** (fork branch `elixir-port`, `apps/server-elixir/`), Option `W1` + upstream `v0.1.17` HTTP/Effect RPC JSON compatibility layer (`DEC-010`; runnable via `adapters/t3_code_server/`; live browser E2E against built `apps/web/` not yet run; native Elixir GUI deferred as optional `ABI-003`).
-**Runtime vs library status:** `CheckpointRestoreSafety` / `CheckpointRollbackService`, `ContextHandoffBudget.fit_handoff/2`, and `CommandOutputHub` PubSub bridging are wired into production runtime flows; `DelegatedTaskCohorts`, `BackgroundCompaction`, and `IdleCompaction` are verified standalone zero-dep library building blocks (daemon/RPC wiring deferred). Host callers invoke `Runtime.recover/2` explicitly on startup after restart.
+**Fork scope:** Unofficial Elixir/OTP **agentic harness backend — not the GUI** (fork branch `elixir-port`, `apps/server-elixir/`), Option `W1` + upstream `v0.1.17` HTTP/Effect RPC JSON compatibility layer (`DEC-010`; runnable via `adapters/t3_code_server/`; verified live in browser against upstream `apps/web/` Vite proxy with fixture `CodexAdapter` and cold-VM SQLite restart recovery; native Elixir GUI deferred as optional `ABI-003`).
+**Runtime status:** All core orchestration modules are wired into `Runtime`: `CheckpointRestoreSafety` / `CheckpointRollbackService`, `ContextHandoffBudget.fit_handoff/2`, `CommandOutputHub` PubSub bridging, supervised `CohortManager` (`DelegatedTaskCohorts` + RPC/WS push), and supervised `CompactionScheduler` (reactive `BackgroundCompaction` + periodic/on-demand `IdleCompaction.sweep/3`). `T3CodeServer` invokes `Runtime.recover/2` automatically on boot; `SqliteStoreBackend.init/1` preloads domain modules for safe cold-boot ETF decoding.
 **Canonical DAG:** [docs/WORK_GRAPH.md](docs/WORK_GRAPH.md) ([JSON](docs/WORK_GRAPH.json) · [HTML](docs/WORK_GRAPH.html))
 
 ## Completed Schemes (Schemes 1–6 — 18/21 units `done`, 3 historical `superseded`)
+
 - **Scheme 1 — Historical Trial Lineage & Platform Hardening (`done`):** Trials 0–2 (`WU-H0..H2`, `superseded`), `intention-loop` `v0.20.0` (`WU-PLAT-20`), Trial 3 OTP baseline (`WU-H3`, `4af7466`).
 - **Scheme 2 — Governance, GPU Probe & Graduation (`done`):** GPU activity probe (`WU-GOV-01`), unified DAG (`WU-GOV-02`), full governance & Mentality host-path verification (`WU-GOV-03`, `DEC-006`), standalone graduation & Trial 0 cleanup (`WU-GOV-04`, `DEC-004`/`005`/`009`).
 - **Scheme 3 — Orchestration V2 Parity Closure (`done`):**
@@ -27,12 +28,16 @@
   - `WU-QUAL-02`: Independent `S-QA@1` release audit cycle — initial `HOLD` → bounded remediations (`3e4a9a10`) → continuation **`RELEASE`** ([docs/RELEASE_QUALIFICATION_SQA1.md](docs/RELEASE_QUALIFICATION_SQA1.md)).
 
 ## Post-Qualification Engineering (Delivered on `elixir-port`)
+
 - **Portable GitHub Actions CI:** `.github/workflows/elixir-harness.yml` runs zero-dep core verification, all three isolated adapter suites, DAG lockstep validation, and Node script tests.
 - **Upstream `v0.1.17` HTTP + Effect RPC JSON compatibility layer (`adapters/t3_code_web/`):** Adds `/.well-known/t3/environment`, `/api/auth/{session,browser-session,websocket-ticket}`, `/api/orchestration/{shell,threads/:id,threads/:id/bounded}`, `/api/projects*`, `426` protocol-version checks, loopback CORS, and Effect RPC JSON frames (`Ping`/`Pong`, `Ack`, `Interrupt`, `Request`/`Chunk`/`Exit`) alongside preserved Option `W1` endpoints.
 - **Runnable OTP server & CLI host (`adapters/t3_code_server/`):** Composes `t3_code` + `t3_code_sqlite` + `t3_code_web` with automatic synchronous `Runtime.recover/2` on boot, auto-discovered local CLI/env providers, `mix t3_code.server`, and Unix release config.
 
+- **Supervised cohort & compaction wiring (`apps/server-elixir/lib/t3_code/orchestration/{cohort_manager,compaction_scheduler}.ex`):** Wired `DelegatedTaskCohorts`, `BackgroundCompaction`, and `IdleCompaction` into `Runtime` and exposed cohort/compaction RPCs + WS `delegated_task.event` forwarding in `adapters/t3_code_web/`.
+- **Live Browser E2E hardening (`apps/web/` -> `T3CodeServer`):** Verified pairing login, `settings.providerInstances`, `orchestration.launchThread`, multi-turn fixture `CodexAdapter` streaming via `subscribeThread` snapshot updates, `visibleTurnItems` rendering, shell stream `location: "active" | "archive"`, Effect v4 `exit_failure` cause arrays, batch JSON array frames, and benign startup RPC handlers (`server.probe`, `server.refreshProviders`, `server.getProviderRuntimeModeLimits`, `projects.readFile`, `server.reportClientActivity`, `subscribeProjectClones`, `subscribeTerminalMetadata`, `subscribeVcsStatus`, `scheduledTasks.subscribe`). Fixed cold-VM SQLite `[:safe]` ETF decode by preloading `:t3_code` domain modules in `SqliteStoreBackend.init/1`.
+- **Standalone checkout archived:** Clean legacy standalone checkout moved to `__archive/` (history preserved) after consolidating into this fork's `elixir-port` branch.
+
 ## Qualified / Deferred Follow-Ons
-- **Live browser E2E against built `apps/web/`:** Protocol layer implemented and loopback-tested; full Vite frontend browser run remains pending.
-- **Standalone library daemon/RPC wiring:** `DelegatedTaskCohorts`, `BackgroundCompaction`, and `IdleCompaction`.
+
 - **Local GPU inference conformance (`ABI-001`):** Held pending `gpu-activity-probe.mjs --watch` (`GPU_IDLE_READY`).
 - **Optional deferred (`ABI-003`):** Native Elixir web UI port (not part of this backend-only fork).

@@ -109,6 +109,13 @@ defmodule T3CodeWeb.WireProjection do
   def encode_value(%ThreadProjection{} = proj), do: thread_projection(proj)
   def encode_value(%StoredEvent{} = stored), do: stored_event(stored)
 
+  def encode_value(%MapSet{} = set) do
+    set
+    |> MapSet.to_list()
+    |> Enum.map(&encode_value/1)
+    |> Enum.sort_by(&JSON.encode!/1)
+  end
+
   def encode_value(%_{} = struct) do
     struct
     |> Map.from_struct()

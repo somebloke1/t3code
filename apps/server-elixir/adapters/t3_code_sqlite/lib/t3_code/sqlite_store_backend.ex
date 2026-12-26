@@ -78,6 +78,7 @@ defmodule T3Code.SqliteStoreBackend do
 
   @impl true
   def init(opts) do
+    preload_domain_atoms()
     path = Keyword.fetch!(opts, :path)
     replay_window = Keyword.get(opts, :replay_window, @default_replay_window)
 
@@ -712,6 +713,16 @@ defmodule T3Code.SqliteStoreBackend do
       {:error, reason} ->
         raise "SQLite prepare failed: #{inspect(reason)} for SQL: #{sql}"
     end
+  end
+
+  defp preload_domain_atoms do
+    _ = Application.load(:t3_code)
+
+    mods =
+      (Application.spec(:t3_code, :modules) || []) ++
+        [DateTime, NaiveDateTime, Date, Time, Calendar.ISO]
+
+    Enum.each(mods, &Code.ensure_loaded/1)
   end
 
   defp encode(term), do: {:blob, :erlang.term_to_binary(term)}
