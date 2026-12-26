@@ -1,6 +1,6 @@
 # T3Code Elixir/OTP Agentic Harness Backend
 
-> **Scope notice:** This unofficial Elixir/OTP fork implements the **agentic harness backend — not the GUI** (derived from MIT-licensed `pingdotgg/t3code` `v0.1.17`, `7d83e0cad934e53da313b1e4e410695d9706669d`; not affiliated with or endorsed by T3 Tools, Inc.). `adapters/t3_code_web/` implements the Option `W1` authenticated HTTP/WebSocket backend contract (`/api/v2/shell`, `/api/v2/threads/:id`, `/api/v2/rpc`, `/ws`, `orchestration.v2.*`, `DEC-010`). Connecting the upstream `apps/web/` frontend directly requires an explicit client/protocol compatibility shim and live browser E2E verification, which are not yet implemented. Any native Elixir GUI port is an optional, deferred phase (`ABI-003`).
+> **Scope notice:** This unofficial Elixir/OTP fork implements the **agentic harness backend — not the GUI** (derived from MIT-licensed `pingdotgg/t3code` `v0.1.17`, `7d83e0cad934e53da313b1e4e410695d9706669d`; not affiliated with or endorsed by T3 Tools, Inc.). `adapters/t3_code_web/` implements both Option `W1` (`/api/v2/*`, JSON-RPC 2.0) and the upstream `v0.1.17` HTTP + Effect RPC JSON compatibility layer (`/.well-known/t3/environment`, `/api/auth/*`, `/api/orchestration/*`, `/api/projects*`, and Effect RPC frames on `/ws`, `DEC-010`). Live browser E2E against a built `apps/web/` frontend has not yet been run. Any native Elixir GUI port is an optional, deferred phase (`ABI-003`).
 
 Pinned upstream parity target: **`pingdotgg/t3code` `v0.1.17`** (`7d83e0cad934e53da313b1e4e410695d9706669d`, published `2026-12-19T03:06:50Z`).
 
@@ -18,7 +18,8 @@ Pinned upstream parity target: **`pingdotgg/t3code` `v0.1.17`** (`7d83e0cad934e5
   - `T3Code.ProviderTesting.*`: `ScriptedAdapter`, `AdapterHarness`, and reusable `AdapterContract` ExUnit conformance suite.
 - **Isolated sibling Mix apps (`adapters/`, per `DEC-007`):**
   - [`adapters/t3_code_sqlite/`](adapters/t3_code_sqlite/mix.exs) — Durable WAL SQLite backend (`exqlite`) implementing `T3Code.Orchestration.StoreBackend` with atomic transactions and crash-recovery parity.
-  - [`adapters/t3_code_web/`](adapters/t3_code_web/mix.exs) — Authenticated HTTP/WebSocket server (`bandit`, `plug`, `websock_adapter`) speaking Option `W1` camelCase wire projections with constant-time auth, `ThreadLiveEventCoalescer`, `CommandOutputHub` (subscribed to `Runtime.pubsub` `{:t3_command_output_delta, ...}` broadcasts), allowlist `CommandDecoder`, and reconnect `afterSequence` replay. Upstream `apps/web/` direct pairing requires a protocol compatibility shim (not yet implemented).
+  - [`adapters/t3_code_web/`](adapters/t3_code_web/mix.exs) — Authenticated HTTP/WebSocket server (`bandit`, `plug`, `websock_adapter`) speaking both Option `W1` JSON-RPC 2.0 and upstream `v0.1.17` HTTP + Effect RPC JSON (`Auth` with HMAC cookies & `wsTicket`, `ProjectRegistry`, `UpstreamCompat`, `EffectRpc`, `ThreadLiveEventCoalescer`, `CommandOutputHub`, allowlist `CommandDecoder`).
+  - [`adapters/t3_code_server/`](adapters/t3_code_server/mix.exs) — Runnable OTP server & CLI host (`mix t3_code.server`) composing `t3_code`, `t3_code_sqlite`, and `t3_code_web` with automatic synchronous `Runtime.recover/2` on boot and OTP release configuration.
 
 ## Setup & Verification
 
@@ -31,8 +32,12 @@ mix check
 # Isolated SQLite persistence adapter
 (cd adapters/t3_code_sqlite && mix deps.get && mix format --check-formatted && mix compile --warnings-as-errors && mix test)
 
-# Isolated Option W1 RPC/WebSocket adapter
+# Isolated Option W1 + upstream v0.1.17 HTTP/Effect RPC adapter
 (cd adapters/t3_code_web && mix deps.get && mix format --check-formatted && mix compile --warnings-as-errors && mix test)
+
+# Runnable server & CLI host (automatic boot recovery)
+(cd adapters/t3_code_server && mix deps.get && mix format --check-formatted && mix compile --warnings-as-errors && mix test)
+(cd adapters/t3_code_server && mix t3_code.server --port 3773)
 
 # DAG lockstep & operational script tests
 node scripts/validate-work-graph.mjs --parallel-ready

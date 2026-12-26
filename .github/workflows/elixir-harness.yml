@@ -1,0 +1,83 @@
+name: Elixir Harness CI
+
+on:
+  push:
+    branches:
+      - elixir-port
+      - main
+    paths:
+      - "apps/server-elixir/**"
+      - ".github/workflows/elixir-harness.yml"
+  pull_request:
+    paths:
+      - "apps/server-elixir/**"
+      - ".github/workflows/elixir-harness.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: elixir-harness-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    name: Verify Elixir harness backend
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Elixir and OTP
+        uses: erlef/setup-beam@v1
+        with:
+          elixir-version: "1.18.4"
+          otp-version: "27.3"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Verify zero-dependency core invariant
+        run: |
+          test ! -e apps/server-elixir/mix.lock
+          grep -Eq 'deps:[[:space:]]*\[\]|defp deps do\s*\[\]' apps/server-elixir/mix.exs || \
+            grep -A2 'defp deps do' apps/server-elixir/mix.exs | grep -q '\[\]'
+
+      - name: Verify root core (t3_code)
+        working-directory: apps/server-elixir
+        run: mix check
+
+      - name: Verify SQLite adapter (t3_code_sqlite)
+        working-directory: apps/server-elixir/adapters/t3_code_sqlite
+        run: |
+          mix deps.get
+          mix format --check-formatted
+          mix compile --warnings-as-errors
+          mix test
+
+      - name: Verify web/RPC adapter (t3_code_web)
+        working-directory: apps/server-elixir/adapters/t3_code_web
+        run: |
+          mix deps.get
+          mix format --check-formatted
+          mix compile --warnings-as-errors
+          mix test
+
+      - name: Verify runnable server host (t3_code_server)
+        working-directory: apps/server-elixir/adapters/t3_code_server
+        run: |
+          mix deps.get
+          mix format --check-formatted
+          mix compile --warnings-as-errors
+          mix test
+
+      - name: Verify DAG lockstep and operational scripts
+        working-directory: apps/server-elixir
+        run: |
+          node scripts/validate-work-graph.mjs --parallel-ready
+          node --test scripts/gpu-activity-probe.test.mjs scripts/validate-work-graph.test.mjs

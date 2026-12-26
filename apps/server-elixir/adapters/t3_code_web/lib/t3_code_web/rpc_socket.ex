@@ -8,21 +8,35 @@ defmodule T3CodeWeb.RpcSocket do
 
   alias T3Code.Contracts.Domain.StoredEvent
   alias T3Code.Orchestration.{Runtime, Store}
-  alias T3CodeWeb.{CommandOutputHub, RpcHandler, ThreadLiveEventCoalescer, WireProjection}
+
+  alias T3CodeWeb.{
+    CommandOutputHub,
+    EffectRpc,
+    RpcHandler,
+    ThreadLiveEventCoalescer,
+    UpstreamCompat,
+    WireProjection
+  }
 
   @default_coalesce_ms 25
 
   defstruct runtime: nil,
             command_output_hub: nil,
+            project_registry: nil,
+            server_meta: %{},
             coalesce_ms: @default_coalesce_ms,
             thread_subs: %{},
-            command_output_subs: %{}
+            command_output_subs: %{},
+            effect_streams: %{},
+            all_subscribed?: false
 
   @impl true
   def init(opts) do
     state = %__MODULE__{
       runtime: Map.fetch!(opts, :runtime),
       command_output_hub: Map.fetch!(opts, :command_output_hub),
+      project_registry: Map.get(opts, :project_registry),
+      server_meta: Map.get(opts, :server_meta, %{}),
       coalesce_ms: Map.get(opts, :coalesce_ms, @default_coalesce_ms)
     }
 
@@ -32,6 +46,9 @@ defmodule T3CodeWeb.RpcSocket do
   @impl true
   def handle_in({payload, [opcode: :text]}, state) do
     case JSON.decode(payload) do
+      {:ok, %{"_tag" => tag} = frame} when is_binary(tag) ->
+        handle_effect_rpc_frame(tag, frame, state)
+
       {:ok, %{"method" => method} = req} when is_binary(method) ->
         handle_rpc_request(req, state)
 
@@ -55,24 +72,32 @@ defmodule T3CodeWeb.RpcSocket do
         {:t3_event, %StoredEvent{sequence: seq, event: %{thread_id: tid}} = stored},
         state
       ) do
-    case Map.get(state.thread_subs, tid) do
-      nil ->
-        {:ok, state}
+    {w1_frames, state} =
+      case Map.get(state.thread_subs, tid) do
+        nil ->
+          {[], state}
 
-      %{last_sequence: last_seq} when seq <= last_seq ->
-        {:ok, state}
+        %{last_sequence: last_seq} when seq <= last_seq ->
+          {[], state}
 
-      sub ->
-        {emitted, next_coalescer} = ThreadLiveEventCoalescer.push(sub.coalescer, stored)
-        sub = %{sub | coalescer: next_coalescer, last_sequence: seq}
-        {sub, state} = sync_coalescer_timer(tid, sub, state)
+        sub ->
+          {emitted, next_coalescer} = ThreadLiveEventCoalescer.push(sub.coalescer, stored)
+          sub = %{sub | coalescer: next_coalescer, last_sequence: seq}
+          {sub, state} = sync_coalescer_timer(tid, sub, state)
 
-        if emitted == [] do
-          {:ok, state}
-        else
-          frames = Enum.map(emitted, &encode_coalesced_event/1)
-          {:push, frames, %{state | thread_subs: Map.put(state.thread_subs, tid, sub)}}
-        end
+          if emitted == [] do
+            {[], state}
+          else
+            frames = Enum.map(emitted, &encode_coalesced_event/1)
+            {frames, %{state | thread_subs: Map.put(state.thread_subs, tid, sub)}}
+          end
+      end
+
+    {effect_frames, state} = fanout_effect_event(stored, state)
+
+    case w1_frames ++ effect_frames do
+      [] -> {:ok, state}
+      frames -> {:push, frames, state}
     end
   end
 
@@ -99,16 +124,24 @@ defmodule T3CodeWeb.RpcSocket do
   def handle_info({:t3_command_output, %{threadId: tid, itemId: iid, seq: seq} = frame}, state) do
     key = {tid, iid}
 
-    case Map.get(state.command_output_subs, key) do
-      nil ->
-        {:ok, state}
+    {w1_frames, next_subs} =
+      case Map.get(state.command_output_subs, key) do
+        nil ->
+          {[], state.command_output_subs}
 
-      last_seq when seq <= last_seq ->
-        {:ok, state}
+        last_seq when seq <= last_seq ->
+          {[], state.command_output_subs}
 
-      _last_seq ->
-        next_subs = Map.put(state.command_output_subs, key, seq)
-        {:push, [{:text, JSON.encode!(frame)}], %{state | command_output_subs: next_subs}}
+        _last_seq ->
+          {[{:text, JSON.encode!(frame)}], Map.put(state.command_output_subs, key, seq)}
+      end
+
+    {effect_frames, next_effect_streams} = fanout_effect_command_output(frame, state)
+    next_state = %{state | command_output_subs: next_subs, effect_streams: next_effect_streams}
+
+    case w1_frames ++ effect_frames do
+      [] -> {:ok, next_state}
+      frames -> {:push, frames, next_state}
     end
   end
 
@@ -121,6 +154,269 @@ defmodule T3CodeWeb.RpcSocket do
     end)
 
     :ok
+  end
+
+  # --- Effect RPC JSON Protocol (Upstream v0.1.17) ---
+
+  defp handle_effect_rpc_frame("Ping", _frame, state) do
+    {:push, [{:text, JSON.encode!(EffectRpc.pong())}], state}
+  end
+
+  defp handle_effect_rpc_frame("Ack", _frame, state) do
+    {:ok, state}
+  end
+
+  defp handle_effect_rpc_frame("Interrupt", frame, state) do
+    req_id = Map.get(frame, "requestId") || Map.get(frame, "id")
+    {:ok, %{state | effect_streams: Map.delete(state.effect_streams, req_id)}}
+  end
+
+  defp handle_effect_rpc_frame("Request", %{"id" => req_id, "tag" => tag} = frame, state)
+       when is_binary(tag) do
+    payload =
+      case Map.get(frame, "payload") do
+        p when is_map(p) -> p
+        _ -> %{}
+      end
+
+    handle_effect_rpc_request(req_id, tag, payload, state)
+  end
+
+  defp handle_effect_rpc_frame(_other, frame, state) do
+    req_id = Map.get(frame, "id") || Map.get(frame, "requestId")
+    err = EffectRpc.exit_failure(req_id, "InvalidRequestError", "Invalid Effect RPC frame")
+    {:push, [{:text, JSON.encode!(err)}], state}
+  end
+
+  defp handle_effect_rpc_request(req_id, "subscribeServerLifecycle", _payload, state) do
+    values = UpstreamCompat.lifecycle_welcome_and_ready(state.server_meta)
+    streams = Map.put(state.effect_streams, req_id, %{kind: :lifecycle})
+    frame = EffectRpc.chunk(req_id, values)
+    {:push, [{:text, JSON.encode!(frame)}], %{state | effect_streams: streams}}
+  end
+
+  defp handle_effect_rpc_request(req_id, "subscribeServerConfig", _payload, state) do
+    snapshot = %{
+      version: 1,
+      type: "snapshot",
+      config: UpstreamCompat.server_config(state.runtime, state.server_meta)
+    }
+
+    streams = Map.put(state.effect_streams, req_id, %{kind: :config})
+    frame = EffectRpc.chunk(req_id, [snapshot])
+    {:push, [{:text, JSON.encode!(frame)}], %{state | effect_streams: streams}}
+  end
+
+  defp handle_effect_rpc_request(req_id, "subscribeAuthAccess", _payload, state) do
+    streams = Map.put(state.effect_streams, req_id, %{kind: :auth_access})
+    frame = EffectRpc.chunk(req_id, [UpstreamCompat.auth_access_snapshot()])
+    {:push, [{:text, JSON.encode!(frame)}], %{state | effect_streams: streams}}
+  end
+
+  defp handle_effect_rpc_request(req_id, "orchestration.subscribeShell", payload, state) do
+    with {:ok, state} <- ensure_all_subscribed(state) do
+      after_seq = Map.get(payload, "afterSequence")
+
+      {values, last_seq} =
+        if is_integer(after_seq) and after_seq > 0 do
+          replayed =
+            Store.list_events(state.runtime.store, after_sequence: after_seq)
+            |> Enum.map(&UpstreamCompat.shell_stream_event(&1, state.runtime))
+
+          max_seq =
+            case List.last(replayed) do
+              %{sequence: s} -> s
+              _ -> after_seq
+            end
+
+          {replayed ++ [%{kind: "synchronized", throughSequence: max_seq}], max_seq}
+        else
+          snap = UpstreamCompat.shell_snapshot(state.runtime, state.project_registry)
+
+          {[
+             %{kind: "snapshot", snapshot: snap},
+             %{kind: "synchronized", throughSequence: snap.snapshotSequence}
+           ], snap.snapshotSequence}
+        end
+
+      sub = %{kind: :shell, last_sequence: last_seq}
+      frame = EffectRpc.chunk(req_id, values)
+
+      {:push, [{:text, JSON.encode!(frame)}],
+       %{state | effect_streams: Map.put(state.effect_streams, req_id, sub)}}
+    else
+      {:error, message} ->
+        err = EffectRpc.exit_failure(req_id, "OrchestrationV2GetShellSnapshotError", message)
+        {:push, [{:text, JSON.encode!(err)}], state}
+    end
+  end
+
+  defp handle_effect_rpc_request(req_id, "orchestration.subscribeThread", payload, state) do
+    thread_id = Map.get(payload, "threadId") || Map.get(payload, "thread_id")
+    after_seq = Map.get(payload, "afterSequence")
+
+    with true <- is_binary(thread_id) and thread_id != "",
+         {:ok, state} <- ensure_all_subscribed(state) do
+      {values, last_seq} =
+        if is_integer(after_seq) and after_seq > 0 do
+          replayed =
+            Store.list_events(state.runtime.store,
+              thread_id: thread_id,
+              after_sequence: after_seq
+            )
+
+          items =
+            Enum.map(replayed, fn %StoredEvent{} = stored ->
+              wire = WireProjection.stored_event(stored)
+              %{kind: "event", sequence: wire.sequence, event: wire.event}
+            end)
+
+          max_seq =
+            case List.last(replayed) do
+              %StoredEvent{sequence: s} -> s
+              nil -> after_seq
+            end
+
+          {items ++ [%{kind: "synchronized"}], max_seq}
+        else
+          case UpstreamCompat.thread_detail_snapshot(state.runtime, thread_id) do
+            {:ok, %{snapshotSequence: seq, projection: proj}} ->
+              {[
+                 %{kind: "snapshot", snapshotSequence: seq, projection: proj},
+                 %{kind: "synchronized"}
+               ], seq}
+
+            :not_found ->
+              {[%{kind: "synchronized"}], 0}
+          end
+        end
+
+      sub = %{kind: :thread, thread_id: thread_id, last_sequence: last_seq}
+      frame = EffectRpc.chunk(req_id, values)
+
+      {:push, [{:text, JSON.encode!(frame)}],
+       %{state | effect_streams: Map.put(state.effect_streams, req_id, sub)}}
+    else
+      _ ->
+        err =
+          EffectRpc.exit_failure(
+            req_id,
+            "OrchestrationV2GetThreadProjectionError",
+            "threadId is required"
+          )
+
+        {:push, [{:text, JSON.encode!(err)}], state}
+    end
+  end
+
+  defp handle_effect_rpc_request(req_id, "orchestration.subscribeCommandOutput", payload, state) do
+    thread_id = Map.get(payload, "threadId") || Map.get(payload, "thread_id")
+    item_id = Map.get(payload, "itemId") || Map.get(payload, "item_id")
+
+    if is_binary(thread_id) and thread_id != "" and is_binary(item_id) and item_id != "" do
+      {:ok, catch_up} =
+        CommandOutputHub.subscribe(state.command_output_hub, thread_id, item_id, after_seq: 0)
+
+      last_seq =
+        case List.last(catch_up) do
+          %{seq: s} -> s
+          nil -> 0
+        end
+
+      running? =
+        case List.last(catch_up) do
+          %{done: true} -> false
+          _ -> true
+        end
+
+      combined_text = Enum.map_join(catch_up, "", &Map.get(&1, :chunk, ""))
+
+      initial = %{
+        kind: "replace",
+        text: combined_text,
+        truncated: false,
+        running: running?
+      }
+
+      sub = %{kind: :command_output, thread_id: thread_id, item_id: item_id, last_seq: last_seq}
+      frame = EffectRpc.chunk(req_id, [initial])
+
+      {:push, [{:text, JSON.encode!(frame)}],
+       %{state | effect_streams: Map.put(state.effect_streams, req_id, sub)}}
+    else
+      err =
+        EffectRpc.exit_failure(
+          req_id,
+          "OrchestrationV2CommandOutputError",
+          "threadId and itemId are required"
+        )
+
+      {:push, [{:text, JSON.encode!(err)}], state}
+    end
+  end
+
+  defp handle_effect_rpc_request(req_id, tag, payload, state) do
+    ctx = %{
+      runtime: state.runtime,
+      command_output_hub: state.command_output_hub,
+      project_registry: state.project_registry,
+      server_meta: state.server_meta
+    }
+
+    envelope =
+      case EffectRpc.dispatch_unary(ctx, tag, payload) do
+        {:ok, value} -> EffectRpc.exit_success(req_id, value)
+        {:error, err_tag, msg} -> EffectRpc.exit_failure(req_id, err_tag, msg)
+      end
+
+    {:push, [{:text, JSON.encode!(envelope)}], state}
+  end
+
+  defp ensure_all_subscribed(%{all_subscribed?: true} = state), do: {:ok, state}
+
+  defp ensure_all_subscribed(state) do
+    case Runtime.subscribe(state.runtime, :all) do
+      {:ok, _pid} -> {:ok, %{state | all_subscribed?: true}}
+      {:error, reason} -> {:error, inspect(reason)}
+    end
+  end
+
+  defp fanout_effect_event(%StoredEvent{sequence: seq, event: %{thread_id: tid}} = stored, state) do
+    Enum.reduce(state.effect_streams, {[], state.effect_streams}, fn
+      {req_id, %{kind: :shell, last_sequence: last_seq} = sub}, {frames, streams}
+      when seq > last_seq ->
+        item = UpstreamCompat.shell_stream_event(stored, state.runtime)
+        frame = {:text, JSON.encode!(EffectRpc.chunk(req_id, [item]))}
+        {frames ++ [frame], Map.put(streams, req_id, %{sub | last_sequence: seq})}
+
+      {req_id, %{kind: :thread, thread_id: ^tid, last_sequence: last_seq} = sub},
+      {frames, streams}
+      when seq > last_seq ->
+        wire = WireProjection.stored_event(stored)
+        item = %{kind: "event", sequence: wire.sequence, event: wire.event}
+        frame = {:text, JSON.encode!(EffectRpc.chunk(req_id, [item]))}
+        {frames ++ [frame], Map.put(streams, req_id, %{sub | last_sequence: seq})}
+
+      _entry, acc ->
+        acc
+    end)
+    |> then(fn {frames, next_streams} ->
+      {frames, %{state | effect_streams: next_streams}}
+    end)
+  end
+
+  defp fanout_effect_command_output(%{threadId: tid, itemId: iid, seq: seq} = frame, state) do
+    Enum.reduce(state.effect_streams, {[], state.effect_streams}, fn
+      {req_id, %{kind: :command_output, thread_id: ^tid, item_id: ^iid, last_seq: last_seq} = sub},
+      {frames, streams}
+      when seq > last_seq ->
+        item = UpstreamCompat.command_output_frame_to_upstream(frame, "append")
+        encoded = {:text, JSON.encode!(EffectRpc.chunk(req_id, [item]))}
+        {frames ++ [encoded], Map.put(streams, req_id, %{sub | last_seq: seq})}
+
+      _entry, acc ->
+        acc
+    end)
   end
 
   # --- Request Dispatch ---

@@ -7,13 +7,24 @@ defmodule T3CodeWeb.Server do
   use GenServer
 
   alias T3Code.Orchestration.Runtime
-  alias T3CodeWeb.{CommandOutputHub, Router}
+  alias T3CodeWeb.{CommandOutputHub, ProjectRegistry, Router}
 
   @default_ip {127, 0, 0, 1}
   @default_port 0
   @default_coalesce_ms 25
 
-  defstruct [:runtime, :auth_token, :bandit, :command_output_hub, :owns_hub?, :ip, :port]
+  defstruct [
+    :runtime,
+    :auth_token,
+    :bandit,
+    :command_output_hub,
+    :owns_hub?,
+    :project_registry,
+    :owns_registry?,
+    :server_meta,
+    :ip,
+    :port
+  ]
 
   @doc """
   Starts the authenticated Option W1 HTTP/WebSocket server.
@@ -53,6 +64,9 @@ defmodule T3CodeWeb.Server do
   @spec command_output_hub(GenServer.server()) :: GenServer.server()
   def command_output_hub(server), do: GenServer.call(server, :command_output_hub)
 
+  @spec project_registry(GenServer.server()) :: GenServer.server()
+  def project_registry(server), do: GenServer.call(server, :project_registry)
+
   @spec stop(GenServer.server(), timeout()) :: :ok
   def stop(server, timeout \\ 5_000) do
     GenServer.stop(server, :normal, timeout)
@@ -89,10 +103,28 @@ defmodule T3CodeWeb.Server do
           {existing, false}
       end
 
+    {registry, owns_registry?} =
+      case Keyword.get(opts, :project_registry) do
+        nil ->
+          {:ok, pid} = ProjectRegistry.start_link([])
+          {pid, true}
+
+        existing ->
+          {existing, false}
+      end
+
+    server_meta = %{
+      environment_id: Keyword.get(opts, :environment_id, "env_elixir_local"),
+      label: Keyword.get(opts, :label, "Elixir Harness"),
+      cwd: Keyword.get(opts, :cwd, File.cwd!())
+    }
+
     router_opts = %{
       runtime: runtime,
       auth_token: auth_token,
       command_output_hub: hub,
+      project_registry: registry,
+      server_meta: server_meta,
       coalesce_ms: coalesce_ms
     }
 
@@ -112,17 +144,20 @@ defmodule T3CodeWeb.Server do
                bandit: bandit_pid,
                command_output_hub: hub,
                owns_hub?: owns_hub?,
+               project_registry: registry,
+               owns_registry?: owns_registry?,
+               server_meta: server_meta,
                ip: bound_ip,
                port: bound_port
              }}
 
           :error ->
-            stop_children(bandit_pid, hub, owns_hub?)
+            stop_children(bandit_pid, hub, owns_hub?, registry, owns_registry?)
             {:stop, :listener_info_unavailable}
         end
 
       {:error, reason} ->
-        if owns_hub? and Process.alive?(hub), do: GenServer.stop(hub, :normal)
+        stop_children(nil, hub, owns_hub?, registry, owns_registry?)
         {:stop, reason}
     end
   end
@@ -149,13 +184,24 @@ defmodule T3CodeWeb.Server do
     {:reply, state.command_output_hub, state}
   end
 
+  def handle_call(:project_registry, _from, state) do
+    {:reply, state.project_registry, state}
+  end
+
   @impl true
   def terminate(_reason, state) do
-    stop_children(state.bandit, state.command_output_hub, state.owns_hub?)
+    stop_children(
+      state.bandit,
+      state.command_output_hub,
+      state.owns_hub?,
+      state.project_registry,
+      state.owns_registry?
+    )
+
     :ok
   end
 
-  defp stop_children(bandit_pid, hub, owns_hub?) do
+  defp stop_children(bandit_pid, hub, owns_hub?, registry, owns_registry?) do
     if is_pid(bandit_pid) and Process.alive?(bandit_pid) do
       try do
         ThousandIsland.stop(bandit_pid, 2_000)
@@ -167,6 +213,14 @@ defmodule T3CodeWeb.Server do
     if owns_hub? and is_pid(hub) and Process.alive?(hub) do
       try do
         GenServer.stop(hub, :normal, 2_000)
+      catch
+        :exit, _ -> :ok
+      end
+    end
+
+    if owns_registry? and is_pid(registry) and Process.alive?(registry) do
+      try do
+        GenServer.stop(registry, :normal, 2_000)
       catch
         :exit, _ -> :ok
       end

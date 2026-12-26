@@ -9,16 +9,17 @@ This fork implements the **agentic harness backend — not the GUI — in Elixir
 - **Included in `apps/server-elixir/`:**
   - Zero-dependency OTP core (`mix.exs`, strictly `deps: []`, no root `mix.lock`): Contracts, Orchestration V2 (`Orchestrator`, `Projector`, `Store`, 4-lane `EffectOutbox`, `ProviderEventIngestor`, `EffectExecutor`, `ProviderRuntimeRecoveryService`, Git hidden-ref `CheckpointService` / `CheckpointRestoreSafety` / `CheckpointCaptureService` / `CheckpointRollbackService`, `ContextHandoffBudget`), Provider Adapters (`AcpAdapter`, `AcpLiveRecovery`, `OpenAiCompatibleAdapter`, `LiteLLMConfig`, `McpClient`, `CodexAdapter`, `ClaudeAdapter`, `PiAdapter`, `OpenCodeAdapter`), and `ProviderTesting` harnesses.
   - Isolated SQLite persistence adapter (`apps/server-elixir/adapters/t3_code_sqlite/`, `exqlite`).
-  - Isolated Option `W1` authenticated HTTP/WebSocket transport adapter (`apps/server-elixir/adapters/t3_code_web/`, `bandit`, `plug`, `websock_adapter`).
+  - Isolated HTTP/WebSocket transport adapter (`apps/server-elixir/adapters/t3_code_web/`, `bandit`, `plug`, `websock_adapter`) speaking both Option `W1` (`/api/v2/*`, JSON-RPC 2.0) and the upstream `v0.1.17` HTTP + Effect RPC JSON compatibility protocol (`/.well-known/t3/environment`, `/api/auth/*`, `/api/orchestration/*`, `/api/projects*`, and Effect RPC frames on `/ws`).
+  - Runnable OTP server & CLI host (`apps/server-elixir/adapters/t3_code_server/`, `mix t3_code.server`) composing `t3_code` + `t3_code_sqlite` + `t3_code_web` with automatic startup `Runtime.recover/2`.
 - **Deferred / Not Included:**
   - Native Elixir GUI port (`ABI-003`) — intentionally out of scope for this backend-only fork.
-  - **Option `W1` vs upstream `apps/web/` protocol status:** `adapters/t3_code_web/` currently implements the Elixir Option `W1` authenticated RPC/WebSocket contract (`/api/v2/shell`, `/api/v2/threads/:id`, `/api/v2/rpc`, `/ws`, `orchestration.v2.*`). Connecting the upstream `apps/web/` frontend directly requires an explicit client/protocol compatibility shim and browser E2E verification, which are **not yet implemented** in this release.
+  - **Browser E2E against built `apps/web/`:** The upstream `v0.1.17` HTTP + Effect RPC JSON protocol compatibility layer is implemented and covered by loopback protocol tests in `adapters/t3_code_web/test/t3_code_web/upstream_compat_test.exs`, but live browser E2E against a compiled Vite `apps/web/` frontend has not yet been run.
 
 ## Standalone Library Modules vs Wired Runtime Flows
 
 - **Wired into production runtime paths:** `CheckpointRestoreSafety` / `CheckpointRollbackService` (via `EffectExecutor.execute_rollback/3` on `checkpoint.rollback`), `ContextHandoffBudget.fit_handoff/2` (via `Orchestrator.build_context_handoff/6`), and `CommandOutputHub` (subscribing to `Runtime.pubsub` `{:t3_command_output_delta, ...}` broadcasts).
 - **Standalone verified library building blocks (daemon/RPC wiring deferred):** `DelegatedTaskCohorts`, `BackgroundCompaction`, and `IdleCompaction`.
-- **Restart recovery:** Host supervisors/callers explicitly invoke `T3Code.Orchestration.Runtime.recover/2` on startup after restart.
+- **Restart recovery:** `T3CodeServer` (`adapters/t3_code_server/`) invokes `T3Code.Orchestration.Runtime.recover/2` automatically on boot before binding HTTP/WebSocket. Direct `T3Code.Orchestration.Runtime` embedders invoke `Runtime.recover/2` explicitly after restart.
 
 ## Quick Verification
 
@@ -33,13 +34,21 @@ mix check
 # Isolated SQLite persistence adapter
 (cd adapters/t3_code_sqlite && mix deps.get && mix format --check-formatted && mix compile --warnings-as-errors && mix test)
 
-# Isolated Option W1 RPC/WebSocket adapter (includes cross-provider E2E suite)
+# Isolated Option W1 + upstream v0.1.17 HTTP/Effect RPC adapter
 (cd adapters/t3_code_web && mix deps.get && mix format --check-formatted && mix compile --warnings-as-errors && mix test)
+
+# Runnable server & CLI host (with automatic boot recovery)
+(cd adapters/t3_code_server && mix deps.get && mix format --check-formatted && mix compile --warnings-as-errors && mix test)
+
+# Start the server locally
+(cd adapters/t3_code_server && mix t3_code.server --port 3773)
 
 # DAG lockstep & operational script tests
 node scripts/validate-work-graph.mjs --parallel-ready
 node --test scripts/gpu-activity-probe.test.mjs scripts/validate-work-graph.test.mjs
 ```
+
+Portable GitHub Actions CI runs this verification matrix on pushes and pull requests touching `apps/server-elixir/` ([`.github/workflows/elixir-harness.yml`](./.github/workflows/elixir-harness.yml)).
 
 ## Documentation
 

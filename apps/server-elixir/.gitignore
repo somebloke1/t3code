@@ -9,6 +9,8 @@
 *.beam
 /.run/
 /.operator/
+/.t3_server/
+/adapters/*/.t3_server/
 /.contextforge.json
 .env
 .env.*
